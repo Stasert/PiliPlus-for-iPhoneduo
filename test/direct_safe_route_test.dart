@@ -25,7 +25,7 @@ void main() {
         ),
       );
       final result = Get.toSafe<int>(
-        () => ViewSafeArea(
+        () => ViewSafeArea.horizontal(
           child: Builder(
             builder: (context) {
               remainingRight = MediaQuery.viewPaddingOf(context).right;

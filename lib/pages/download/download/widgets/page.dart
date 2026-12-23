@@ -135,7 +135,7 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            Style.safeSpace,
+            railLeadingSpace(context, Style.safeSpace),
             5,
             railTrailingSpace(context, Style.safeSpace),
             5,
@@ -146,15 +146,10 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
               Stack(
                 clipBehavior: .none,
                 children: [
-                  AspectRatio(
-                    aspectRatio: Style.aspectRatio,
-                    child: LayoutBuilder(
-                      builder: (context, constraints) => NetworkImgLayer(
+                  NetworkImgLayer(
+                    width: 160,
+                    height: 100,
                         src: pageInfo.cover,
-                        width: constraints.maxWidth,
-                        height: constraints.maxHeight,
-                      ),
-                    ),
                   ),
                   PBadge(
                     text: '${pageInfo.entries.length}个视频',

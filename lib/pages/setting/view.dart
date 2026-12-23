@@ -1,18 +1,20 @@
-import 'package:PiliPlus/utils/extension/get_ext.dart';
-import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
+import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/login.dart';
 import 'package:PiliPlus/models/common/setting_type.dart';
 import 'package:PiliPlus/pages/about/view.dart';
 import 'package:PiliPlus/pages/login/controller.dart';
 import 'package:PiliPlus/pages/setting/common_setting.dart';
+import 'package:PiliPlus/pages/setting/setting_layout.dart';
 import 'package:PiliPlus/pages/setting/widgets/multi_select_dialog.dart';
 import 'package:PiliPlus/pages/webdav/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
@@ -23,7 +25,11 @@ class _SettingsModel {
   final String? subtitle;
   final Icon icon;
 
-  const _SettingsModel({required this.type, this.subtitle, required this.icon});
+  const _SettingsModel({
+    required this.type,
+    this.subtitle,
+    required this.icon,
+  });
 }
 
 class SettingPage extends StatefulWidget {
@@ -89,7 +95,10 @@ class _SettingPageState extends State<SettingPage> {
       type: .webdavSetting,
       icon: Icon(MdiIcons.databaseCogOutline),
     ),
-    _SettingsModel(type: .about, icon: Icon(Icons.info_outline)),
+    _SettingsModel(
+      type: .about,
+      icon: Icon(Icons.info_outline),
+    ),
   ];
 
   @override
@@ -102,33 +111,19 @@ class _SettingPageState extends State<SettingPage> {
   @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: true,
-        title: _isPortrait ? const Text('设置') : Text(_type.title),
-      ),
-      body: ViewSafeArea(
-        child: _isPortrait
-            ? _buildList(theme)
-            : Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 4, child: _buildList(theme)),
-                  VerticalDivider(
-                    width: 1,
-                    color: theme.colorScheme.outline.withValues(alpha: 0.1),
-                  ),
-                  Expanded(
-                    flex: 6,
-                    child: switch (_type) {
-                      .webdavSetting => const WebDavSettingPage(
-                        showAppBar: false,
-                      ),
-                      .about => const AboutPage(showAppBar: false),
-                      _ => CommonSetting(settingType: _type, showAppBar: false),
-                    },
-                  ),
-                ],
-              ),
+      appBar: AppBar(title: _isPortrait ? const Text('设置') : Text(_type.title)),
+      body: ViewSafeArea.horizontal(
+        child: SettingLayout(
+          left: _buildList(),
+          dividerColor: theme.colorScheme.outline.withValues(alpha: 0.1),
+          right: _isPortrait
+              ? null
+              : switch (_type) {
+                  .webdavSetting => const WebDavSettingPage(showAppBar: false),
+                  .about => const AboutPage(showAppBar: false),
+                  _ => CommonSetting(settingType: _type, showAppBar: false),
+                },
+        ),
       ),
     );
   }
@@ -154,7 +149,7 @@ class _SettingPageState extends State<SettingPage> {
     }
   }
 
-  Color? _getTileColor(ThemeData theme, SettingType type) {
+  Color? _getTileColor(SettingType type) {
     if (_isPortrait) {
       return null;
     } else {
@@ -162,49 +157,52 @@ class _SettingPageState extends State<SettingPage> {
     }
   }
 
-  Widget _buildList(ThemeData theme) {
-    final padding = MediaQuery.viewPaddingOf(context);
-    TextStyle titleStyle = theme.textTheme.titleMedium!;
-    TextStyle subTitleStyle = theme.textTheme.labelMedium!.copyWith(
+  Widget _buildList() {
+    final titleStyle = theme.textTheme.titleMedium!;
+    final subTitleStyle = theme.textTheme.labelMedium!.copyWith(
       color: theme.colorScheme.outline,
     );
-    return ListView(
-      padding: EdgeInsets.only(bottom: padding.bottom + 100),
-      children: [
-        _buildSearchItem(theme),
-        ..._items
-            .take(_items.length - 1)
-            .map(
-              (item) => ListTile(
-                tileColor: _getTileColor(theme, item.type),
-                onTap: () => _toPage(item.type),
-                leading: item.icon,
-                title: Text(item.type.title, style: titleStyle),
-                subtitle: item.subtitle == null
-                    ? null
-                    : Text(item.subtitle!, style: subTitleStyle),
-              ),
-            ),
-        ListTile(
-          onTap: () => LoginPageController.switchAccountDialog(context),
-          leading: const Icon(Icons.switch_account_outlined),
-          title: Text('切换账号', style: titleStyle),
-        ),
-        Obx(
-          () => _noAccount.value
-              ? const SizedBox.shrink()
-              : ListTile(
-                  leading: const Icon(Icons.logout_outlined),
-                  onTap: () => _logoutDialog(context),
-                  title: Text('退出登录', style: titleStyle),
+    return CustomScrollView(
+      slivers: [
+        SliverList.list(
+          children: [
+            _buildSearchItem(theme),
+            ..._items
+                .take(_items.length - 1)
+                .map(
+                  (item) => ListTile(
+                    tileColor: _getTileColor(item.type),
+                    onTap: () => _toPage(item.type),
+                    leading: item.icon,
+                    title: Text(item.type.title, style: titleStyle),
+                    subtitle: item.subtitle == null
+                        ? null
+                        : Text(item.subtitle!, style: subTitleStyle),
+                  ),
                 ),
+            ListTile(
+              onTap: () => LoginPageController.switchAccountDialog(context),
+              leading: const Icon(Icons.switch_account_outlined),
+              title: Text('切换账号', style: titleStyle),
+            ),
+            Obx(
+              () => _noAccount.value
+                  ? const SizedBox.shrink()
+                  : ListTile(
+                      leading: const Icon(Icons.logout_outlined),
+                      onTap: () => _logoutDialog(context),
+                      title: Text('退出登录', style: titleStyle),
+                    ),
+            ),
+            ListTile(
+              tileColor: _getTileColor(_items.last.type),
+              onTap: () => _toPage(_items.last.type),
+              leading: _items.last.icon,
+              title: Text(_items.last.type.title, style: titleStyle),
+            ),
+          ],
         ),
-        ListTile(
-          tileColor: _getTileColor(theme, _items.last.type),
-          onTap: () => _toPage(_items.last.type),
-          leading: _items.last.icon,
-          title: Text(_items.last.type.title, style: titleStyle),
-        ),
+        const ViewSliverSafeArea.bottom(),
       ],
     );
   }
@@ -230,7 +228,9 @@ class _SettingPageState extends State<SettingPage> {
       builder: (context) => MultiSelectDialog<LoginAccount>(
         title: '选择要登出的账号uid',
         initValues: const Iterable.empty(),
-        values: {for (final i in Accounts.account.values) i: i.mid.toString()},
+        values: {
+          for (final i in Accounts.account.values) i: i.mid.toString(),
+        },
       ),
     );
     if (!context.mounted || result == null || result.isEmpty) return;
@@ -289,7 +289,11 @@ class _SettingPageState extends State<SettingPage> {
   }
 
   Widget _buildSearchItem(ThemeData theme) => Padding(
-    padding: const EdgeInsets.only(left: 16, right: 16, bottom: 8),
+    padding: const EdgeInsets.only(
+      left: 16,
+      right: 16,
+      bottom: 8,
+    ),
     child: Material(
       color: theme.colorScheme.onInverseSurface,
       borderRadius: const BorderRadius.all(Radius.circular(50)),
@@ -302,7 +306,11 @@ class _SettingPageState extends State<SettingPage> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(size: 18, applyTextScaling: true, Icons.search),
+                Icon(
+                  size: 18,
+                  applyTextScaling: true,
+                  Icons.search,
+                ),
                 Text(
                   ' 搜索',
                   style: TextStyle(height: 1),

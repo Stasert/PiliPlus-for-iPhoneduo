@@ -1,5 +1,30 @@
 import 'dart:async';
 
+/// A single item inside a native Liquid Glass menu attached to a rail action.
+class NativePageMenuItem {
+  const NativePageMenuItem({
+    required this.id,
+    required this.title,
+    this.symbol,
+    this.destructive = false,
+    this.enabled = true,
+  });
+
+  final String id;
+  final String title;
+  final String? symbol;
+  final bool destructive;
+  final bool enabled;
+
+  Map<String, Object> toMap() => {
+    'id': id,
+    'title': title,
+    'symbol': ?symbol,
+    if (destructive) 'destructive': true,
+    'enabled': enabled,
+  };
+}
+
 /// A page command rendered by the system's vertical toolbar.
 class NativePageAction {
   const NativePageAction({
@@ -15,6 +40,8 @@ class NativePageAction {
     this.symbol,
     this.image,
     this.group,
+    this.placement,
+    this.menu,
   });
 
   final String id;
@@ -29,6 +56,8 @@ class NativePageAction {
   final String? symbol;
   final String? image;
   final String? group;
+  final String? placement;
+  final List<NativePageMenuItem>? menu;
 
   Map<String, Object> toMap() => {
     'id': id,
@@ -43,6 +72,9 @@ class NativePageAction {
     'symbol': ?symbol,
     'image': ?image,
     'group': ?group,
+    'placement': ?placement,
+    if (menu != null && menu!.isNotEmpty)
+      'menu': [for (final item in menu!) item.toMap()],
   };
 }
 
@@ -55,6 +87,7 @@ class NativeVideoChrome {
     this.frame,
     this.collapsed = false,
     this.paused = false,
+    this.detailsBackgroundDark,
   });
 
   final bool controlsVisible;
@@ -63,6 +96,7 @@ class NativeVideoChrome {
   final Map<String, double>? frame;
   final bool collapsed;
   final bool paused;
+  final bool? detailsBackgroundDark;
 
   bool get visible => !fullScreen;
 
@@ -72,6 +106,7 @@ class NativeVideoChrome {
     'locked': locked,
     'collapsed': collapsed,
     'paused': paused,
+    'detailsBackgroundDark': ?detailsBackgroundDark,
     'frame': ?frame,
   };
 }
@@ -161,9 +196,12 @@ class NativePageActionRegistry {
     final commands = _pages[_topPage];
     if (commands == null || commands.token != owner) return;
     if (commands.video case final video? when !video.visible) return;
-    if (!commands.actions.any(
-      (action) => action.id == id && action.enabled && action.visible,
-    )) {
+    final allowed = commands.actions.any((action) {
+      if (!action.enabled || !action.visible) return false;
+      if (action.id == id) return true;
+      return action.menu?.any((item) => item.id == id && item.enabled) ?? false;
+    });
+    if (!allowed) {
       return;
     }
     await commands.handler(id);

@@ -1,13 +1,10 @@
-import 'package:PiliPlus/common/widgets/rail_page_view.dart';
-import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
-
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:PiliPlus/common/widgets/color_palette.dart';
 import 'package:PiliPlus/common/widgets/custom_toast.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
-import 'package:PiliPlus/common/widgets/emote_tooltip.dart'
+import 'package:PiliPlus/common/widgets/emote_tooltip_builder.dart'
     show enableEmoteTooltip;
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
@@ -99,7 +96,7 @@ List<SettingsModel> get styleSettings => [
       subtitle: '启用横屏布局与逻辑，平板、折叠屏等可开启；建议全屏方向设为【不改变当前方向】',
       leading: const Icon(Icons.phonelink_outlined),
       setKey: SettingBoxKey.horizontalScreen,
-      defaultVal: Pref.horizontalScreen,
+      defaultVal: GlobalData().horizontalScreen,
       onChanged: _onHorizontalScreenChanged,
     ),
   if (IOSFoldableHelper.isIPhone)
@@ -111,13 +108,6 @@ List<SettingsModel> get styleSettings => [
       onSelected: (value, setState) => GStorage.setting
           .put(SettingBoxKey.innerVideoDetailLayout, value.index)
           .whenComplete(setState),
-    ),
-  if (IOSFoldableHelper.isIPhone)
-    NormalModel(
-      title: '竖栏内容边距',
-      leading: const Icon(Icons.space_bar_outlined),
-      getSubtitle: () => '当前：${Pref.railContentMargin.toInt()}pt，调整内容与右侧竖栏的距离',
-      onTap: _showRailContentMarginDialog,
     ),
   SwitchModel(
     title: '改用侧边栏',
@@ -948,7 +938,9 @@ Widget _themeTrailing(ThemeData theme) {
   );
 }
 
-// 设置已在回调前写入，按生效后的值（含折叠屏自动模式）刷新方向
+// 设置已在回调前写入，按生效后的值（含折叠屏自动模式）刷新方向。iPhone 的
+// 三选一不传参数，其他平台的开关传入新值，两种都按 Pref 读。
+// GlobalData().horizontalScreen 直接读 Pref，不用再写入
 void _onHorizontalScreenChanged([bool? _]) {
   if (Pref.horizontalScreen) {
     fullMode();
@@ -995,25 +987,4 @@ Future<void> _showMemberTabDialog(
     await GStorage.setting.put(SettingBoxKey.memberTab, res.index);
     setState();
   }
-}
-
-Future<void> _showRailContentMarginDialog(
-  BuildContext context,
-  VoidCallback setState,
-) async {
-  final margin = await showDialog<double>(
-    context: context,
-    builder: (_) => SliderDialog(
-      value: Pref.railContentMargin,
-      title: const Text('竖栏内容边距'),
-      min: 0,
-      max: RailSpacing.maxClearance,
-      divisions: RailSpacing.maxClearance.toInt(),
-      suffix: 'pt',
-      precise: 0,
-    ),
-  );
-  if (margin == null) return;
-  await IOSNativeTabBar.setRailContentMargin(margin);
-  if (context.mounted) setState();
 }

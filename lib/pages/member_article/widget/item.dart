@@ -34,30 +34,21 @@ class MemberArticleItem extends StatelessWidget {
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            Style.safeSpace,
+            railLeadingSpace(context, Style.safeSpace),
             5,
             railTrailingSpace(context, Style.safeSpace),
             5,
           ),
           child: Row(
+            spacing: 10,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (item.originImageUrls?.firstOrNull?.isNotEmpty == true) ...[
-                AspectRatio(
-                  aspectRatio: Style.aspectRatio,
-                  child: LayoutBuilder(
-                    builder:
-                        (BuildContext context, BoxConstraints boxConstraints) {
-                          return NetworkImgLayer(
+              if (item.originImageUrls?.firstOrNull?.isNotEmpty == true)
+                NetworkImgLayer(
+                  width: 160,
+                  height: 100,
                             src: item.originImageUrls!.first,
-                            width: boxConstraints.maxWidth,
-                            height: boxConstraints.maxHeight,
-                          );
-                        },
                   ),
-                ),
-                const SizedBox(width: 10),
-              ],
               Expanded(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

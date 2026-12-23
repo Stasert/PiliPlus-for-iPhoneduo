@@ -38,6 +38,7 @@ class VideoCardH extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final progress = videoItem.progress;
     return Material(
       type: .transparency,
       child: Stack(
@@ -49,7 +50,7 @@ class VideoCardH extends StatelessWidget {
             onTap: onTap ?? () => pushVideoH(videoItem),
             child: Padding(
               padding: EdgeInsets.fromLTRB(
-                Style.safeSpace,
+                railLeadingSpace(context, Style.safeSpace),
                 5,
                 railTrailingSpace(context, Style.safeSpace),
                 5,
@@ -57,22 +58,13 @@ class VideoCardH extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: .start,
                 children: [
-                  AspectRatio(
-                    aspectRatio: Style.aspectRatio,
-                    child: LayoutBuilder(
-                      builder: (context, boxConstraints) {
-                        final double maxWidth = boxConstraints.maxWidth;
-                        final double maxHeight = boxConstraints.maxHeight;
-
-                        final progress = videoItem.progress;
-
-                        return Stack(
+                  Stack(
                           clipBehavior: .none,
                           children: [
                             NetworkImgLayer(
+                        width: 160,
+                        height: 100,
                               src: videoItem.cover,
-                              width: maxWidth,
-                              height: maxHeight,
                             ),
                             if (videoItem.badge case final badge?)
                               PBadge(
@@ -116,9 +108,6 @@ class VideoCardH extends StatelessWidget {
                                 type: .gray,
                               ),
                           ],
-                        );
-                      },
-                    ),
                   ),
                   const SizedBox(width: 10),
                   content(theme),

@@ -7,6 +7,20 @@
 
 原版本身的功能见 [README](README.md)。
 
+## 本地 R22：内屏分屏视频按钮避让
+
+- 修复原生按钮避让仅在物理外屏启用的问题，改为依据当前窗口的视频实际范围与竖栏所在侧判断重叠。
+- 内屏左、右半屏统一应用：返回/Home/全屏组会移到与所在竖栏相交的视频下方；不相交时保持 R21 的正常高度。
+- 视频收起、展开、离开视频页与返回时重新计算，保留 R21 的左右高度基准、原生玻璃效果和切换时序。
+- 本次仅本地测试，不发布 GitHub。
+
+## 本地 R21：分屏左右竖栏一致性
+
+- 原生搜索/私信、返回/Home 与全屏组跟随系统竖栏所在的物理边缘；系统锚点尚未迁移时使用同侧回退，避免残留在右边。
+- 左侧搜索组沿用右侧正常状态的纵向基准，首次以左分屏打开时也保留同样高度，动态避让仍可向下扩展；原生玻璃尺寸和动画保留。
+- 原生安全区同步左右方向，内容边距、页面底层裁切、点击穿透与沉浸横滑同时支持左侧；切换分屏不重建页面或播放器。
+- 保留 R20 滚动修复及诊断，本次仅本地测试，不发布 GitHub。
+
 ## 本地 R20：滚动手势结束保护与诊断
 
 - 底部 30pt 触摸限制改为逐指接收判断，不再通过共享开关吞掉已接收拖动的结束或取消通知，避免双指边缘触摸留下拖动状态。
@@ -87,7 +101,7 @@
 - [x] 合上时播放器的锁定按钮、截图按钮和下面一排按钮也和进度条一样铺到竖栏上，不再空出一截（摄像头只在竖栏顶部，挡不到）；普通 iPhone 横屏时仍避开灵动岛（[#48](https://github.com/ShionjiART/PiliPlus/pull/48)）
 - [x] 视频页隐藏时间和 Wi-Fi，内容铺满竖状态栏的位置（合上和展开都是）
 - [x] 展开竖屏时视频页也隐藏顶部的时间和 Wi-Fi，播放器铺到屏幕最上面，不再留一条黑边，和合上、横屏时一致（[#52](https://github.com/ShionjiART/PiliPlus/pull/52)）
-- [x] 视频页的对话框（播放信息等）在整个屏幕里居中，不再往左上偏：竖状态栏隐藏时不再让开它，上下也留出相同的边距，较高的对话框不会碰到摄像头（[#48](https://github.com/ShionjiART/PiliPlus/pull/48)）
+- [x] 视频页的对话框（播放信息等）在整个屏幕里居中，不再往左上偏：竖状态栏隐藏时不再让开它，上下也留出相同的边距，较高的对话框不会碰到摄像头（[#48](https://github.com/ShionjiART/PiliPlus/pull/48)）。后来改为左右两边留出竖状态栏的宽度来避开摄像头，上下不再额外留空，和展开竖屏一样铺满；合上横屏时播放信息等对话框不再只显示两三行（[#71](https://github.com/ShionjiART/PiliPlus/pull/71)）。再后来修复开合时对话框被整个重建：测速结果、输入的文字不再丢失（[#80](https://github.com/ShionjiArt/PiliPlus/pull/80)）
 - [x] 展开后视频页右栏加宽，相关视频的 ⋮ 按钮不再被遮住
 - [x] 动态流合上时单列、展开时双列，不再因为合上状态启动就一直是单列（[#23](https://github.com/ShionjiART/PiliPlus/pull/23)）
 - [x] 保存评论和动态的图片不再比直板手机宽：最多 402pt，和普通 iPhone 一致（[#20](https://github.com/ShionjiART/PiliPlus/pull/20)）
@@ -100,7 +114,7 @@
 - [x] 修复开启「改用侧边栏」后首页搜索栏和头像消失：iOS 26 起的 iPhone 由系统标签栏负责导航，这个设置不再生效并在设置里置灰（普通 iPhone 也适用）（[#19](https://github.com/ShionjiART/PiliPlus/pull/19)）
 - [x] 合上时二级页面在竖状态栏显示返回键；首页等一级页面和视频页不显示，弹窗不影响（[#21](https://github.com/ShionjiART/PiliPlus/pull/21)）。页面左上角的返回键起初保留，后来去掉（[#28](https://github.com/ShionjiART/PiliPlus/pull/28)）
 - [x] 一级页面的竖状态栏顶部放头像，以及搜索和私信的组合按钮，私信带未读角标；未登录时不显示私信，头像点了去登录；首页顶部的头像在 Duo 上去掉（[#22](https://github.com/ShionjiART/PiliPlus/pull/22)）
-- [x] 视频页的底部弹窗（长按评论的菜单、分享、收藏、缓存、转发、播放器设置等）和页面一样铺满竖状态栏的位置，右边不再留出一条（[#25](https://github.com/ShionjiART/PiliPlus/pull/25)）
+- [x] 视频页的底部弹窗（长按评论的菜单、分享、收藏、缓存、转发、播放器设置等）和页面一样铺满竖状态栏的位置，右边不再留出一条（[#25](https://github.com/ShionjiART/PiliPlus/pull/25)）。后来修复横屏时播放器设置面板、播放信息等弹窗和对话框里的列表整体右移一截：竖状态栏的安全区不再传给弹窗里的内容（[#67](https://github.com/ShionjiART/PiliPlus/pull/67)）。再后来修复评论和弹幕的输入框右边空出一条：竖状态栏隐藏时输入框也铺满（[#77](https://github.com/ShionjiArt/PiliPlus/pull/77)）
 - [x] 动态详情页的点赞、评论、分享、转发放进竖状态栏，带简短的数量（1.2万、1千万、1.2亿）；发评论单独一个按钮放在最下面，代替页面上的悬浮按钮；底部操作栏保留（[#26](https://github.com/ShionjiART/PiliPlus/pull/26)）。后来顺序改为点赞、评论、转发（带数量）、分享（只有图标），按钮变矮，通话时也不会被收进 ⋯ 菜单（[#33](https://github.com/ShionjiART/PiliPlus/pull/33)）
 - [x] Duo 上首页顶部的搜索栏、消息按钮和头像那一行去掉（都已在竖状态栏里），分区标签移到最上面（[#27](https://github.com/ShionjiART/PiliPlus/pull/27)）
 - [x] 展开竖屏时首页的头像、搜索栏和消息按钮放进顶部状态栏那一行（右边让开时间和 Wi-Fi），和 B 站官方客户端一样；往上滑时这一行连同状态栏一起收起，分区标签移到最上面，往下滑再出现（[#52](https://github.com/ShionjiART/PiliPlus/pull/52)）。后来这一行的位置和给时间、Wi-Fi 让出的宽度改用系统给的值，并修复合上时启动、展开后首页仍是旧样式（[#58](https://github.com/ShionjiART/PiliPlus/pull/58)）。#52 曾让直板 iPhone 首页上滑时顶栏画进灵动岛，已修复（[#60](https://github.com/ShionjiART/PiliPlus/pull/60)）。上下滑动时搜索栏一卡一卡、往回跳的问题也已修复：状态栏收起时不再让整个页面重新排版（[#62](https://github.com/ShionjiART/PiliPlus/pull/62)）
@@ -132,6 +146,9 @@
 - [x] 系统播放器：离线视频倍速最高 3 倍；「所有视频」模式下的普通画质视频，选了系统播放器达不到的倍速或开了超分辨率时改用内置播放器；「缓冲时长」对系统播放器生效；播放信息显示码流的实际格式和屏幕的 HDR 余量（[#64](https://github.com/ShionjiART/PiliPlus/pull/64)）
 - [x] 内置播放器播 HDR：杜比视界 8.4 不再过曝，Profile 5 自动改放 HDR 真彩；新增「内置播放器 HDR 色调映射」设置（[#64](https://github.com/ShionjiART/PiliPlus/pull/64)）
 - [x] 修复打开视频偶尔整块黑屏或有声音没画面（原版也有，见 [bggRGjQaUbCoE/PiliPlus#3246](https://github.com/bggRGjQaUbCoE/PiliPlus/issues/3246)）：被盖住或已关闭的视频页不再抢用播放器，初始化失败时显示封面可点击重试（[#16](https://github.com/ShionjiART/PiliPlus/pull/16)）
+- [x] 视频设置新增 CDN 节点选择：可以从按地区和运营商分组的 B 站节点表里挑一个，逐个测速对比下载速度，也可以手动输入节点（只接受 B 站的视频域名）。选好后播放（包括系统播放器和 AirPlay）和离线缓存都用这个节点。节点表来自 Kanda-Akihito-Kun 的 [ccb](https://github.com/Kanda-Akihito-Kun/ccb)（MIT 许可），可以在对话框里更新。功能来自 Starfallan 的 [PiliNara](https://github.com/Starfallan/PiliNara)，由 shiyu-zzy 移植到本仓库（[#74](https://github.com/ShionjiArt/PiliPlus/pull/74)），许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+
+- [x] 视频页左侧 48pt 宽边缘右滑返回：合上外屏单手操作时，系统 20pt 的触发区经常划不到，返回不灵；这里沿用系统同一套跟手转场（350ms、同一曲线、快甩与过半个屏的判定），只把可触发宽度放宽到 48pt（[#75](https://github.com/ShionjiArt/PiliPlus/pull/75)）
 
 ## 离线缓存
 
@@ -142,7 +159,7 @@
 
 - [x] 修复 iOS 投屏一直「搜索设备失败」、不弹局域网授权（[#9](https://github.com/ShionjiART/PiliPlus/pull/9)）
 - [x] 支持 AirPlay 投屏，和现有的局域网投屏并存（[#14](https://github.com/ShionjiART/PiliPlus/pull/14)）
-- [x] AirPlay 投原画质：HDR、杜比视界和 4K 都能投，选好设备前手机不预先下载，投不出来时自动退回原来的方式（[#65](https://github.com/ShionjiART/PiliPlus/pull/65)）
+- [x] AirPlay 投原画质：4K 和 HDR 真彩都能投（杜比视界能不能投还没确认），选好设备前手机不预先下载，投不出来时自动退回原来的方式（[#65](https://github.com/ShionjiART/PiliPlus/pull/65)）
 - [x] Android 只开流量时，投屏搜索不再对运营商内网扫描（[#53](https://github.com/ShionjiART/PiliPlus/pull/53)）
 
 ## 关于和更新
@@ -159,6 +176,7 @@
 ## 开发
 
 - [x] 每次提 PR 时自动检查代码并运行测试（[#8](https://github.com/ShionjiART/PiliPlus/pull/8)）
+- [x] 合并到 `release` 且检查通过后，改到了 App 就自动编译 iOS 安装包并发布新版本，AltStore 源随后更新（[#73](https://github.com/ShionjiART/PiliPlus/pull/73)）
 - [x] 修复原版中 2 个一直失败的测试（[#7](https://github.com/ShionjiART/PiliPlus/pull/7)）
 - [x] 维护指南 [`CLAUDE.md`](CLAUDE.md)（[#3](https://github.com/ShionjiART/PiliPlus/pull/3)、[#10](https://github.com/ShionjiART/PiliPlus/pull/10)）
 
@@ -251,3 +269,12 @@
 - 动态详情只显示单独返回键；其他页面保留原有返回/Home 规则。
 - 回顶按钮保持稳定原生工具栏条目，只改变自身显隐，避免滚动插入/删除条目导致评论等控件整组刷新。
 - 返回控件与评论组共用同一个按压内容按钮工厂、反馈和回弹实现；保留 R9 底座切换动画。
+
+
+## R23：右侧分屏视频状态图标显隐修复（本地测试）
+
+- 右侧内屏分屏按当前窗口和物理屏幕尺寸识别，视频展开播放时隐藏状态图标，暂停或收起时显示；不再被“物理内屏常驻”规则提前跳过。
+- 左侧内屏分屏、完整内屏窗口在非全屏时保持显示；任意视频全屏仍优先隐藏。
+- 状态策略不改变安全区、按钮位置、视频避让或 Apple 原生玻璃动画。
+- 横置仅完成隔离验证，尚未加入：公开的 preferredVerticalBarBehavior 会同时改变工具栏和安全区，未达到“仅改变状态图标方向，其余元素不动”的约束。
+- 本地测试包，不提交、不上传 GitHub。

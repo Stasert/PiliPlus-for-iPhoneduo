@@ -1,7 +1,7 @@
 import 'package:PiliPlus/common/widgets/rail_page_view.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
-import 'package:PiliPlus/common/widgets/custom_icon.dart';
+import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
@@ -61,27 +61,22 @@ class SearchArchiveGrpc extends StatelessWidget {
             },
             child: Padding(
               padding: EdgeInsets.fromLTRB(
-                Style.safeSpace,
+                railLeadingSpace(context, Style.safeSpace),
                 5,
                 railTrailingSpace(context, Style.safeSpace),
                 5,
               ),
               child: Row(
+                spacing: 10,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  AspectRatio(
-                    aspectRatio: Style.aspectRatio,
-                    child: LayoutBuilder(
-                      builder: (context, boxConstraints) {
-                        final double maxWidth = boxConstraints.maxWidth;
-                        final double maxHeight = boxConstraints.maxHeight;
-                        return Stack(
+                  Stack(
                           clipBehavior: Clip.none,
                           children: [
                             NetworkImgLayer(
+                        width: 160,
+                        height: 100,
                               src: arc.pic,
-                              width: maxWidth,
-                              height: maxHeight,
                             ),
                             if (item.isPugv)
                               const PBadge(text: '课堂', top: 6.0, right: 6.0),
@@ -95,11 +90,7 @@ class SearchArchiveGrpc extends StatelessWidget {
                                 type: PBadgeType.gray,
                               ),
                           ],
-                        );
-                      },
                     ),
-                  ),
-                  const SizedBox(width: 10),
                   content(context, regTitle),
                 ],
               ),

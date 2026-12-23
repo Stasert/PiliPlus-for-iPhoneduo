@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/pages/setting/pages/font_layout.dart';
 import 'package:PiliPlus/utils/extension/box_ext.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
@@ -166,12 +167,9 @@ class _FontSettingPageState extends State<FontSettingPage> {
       ),
       body: SafeArea(
         top: false,
-        child: Flex(
-          direction: isPortrait ? .vertical : .horizontal,
-          children: [
-            Expanded(
-              flex: isPortrait ? 1 : 2,
-              child: Center(
+        child: FontLayout(
+          dividerColor: colorScheme.primary.withValues(alpha: 0.3),
+          left: Center(
                 child: Text(
                   'abcdefghijklmnopqrstuvwxyz\n'
                   'ABCDEFGHIJKLMNOPQRSTUVWXYZ\n'
@@ -189,18 +187,8 @@ class _FontSettingPageState extends State<FontSettingPage> {
                   ),
                 ),
               ),
-            ),
-            isPortrait
-                ? Divider(
-                    height: 1,
-                    color: colorScheme.primary.withValues(alpha: 0.3),
-                  )
-                : VerticalDivider(
-                    width: 1,
-                    color: colorScheme.primary.withValues(alpha: 0.3),
-                  ),
-            Expanded(
-              child: Column(
+          right: Column(
+            crossAxisAlignment: .start,
                 children: [
                   Padding(
                     padding: const .symmetric(horizontal: 16, vertical: 5),
@@ -376,8 +364,6 @@ class _FontSettingPageState extends State<FontSettingPage> {
                 ],
               ),
             ),
-          ],
-        ),
       ),
     );
   }

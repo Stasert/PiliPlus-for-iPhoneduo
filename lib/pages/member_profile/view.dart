@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -135,10 +136,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
     return switch (_loadingState) {
       Loading() => m3eLoading,
-      Success(:final response) => ListView(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewPaddingOf(context).bottom + 25,
-        ),
+      Success(:final response) => CustomScrollView(
+        slivers: [
+          ViewSliverSafeArea.bottom(
+            minBottom: 25,
+            sliver: SliverList.list(
         children: [
           divider1,
           _item(
@@ -234,6 +236,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
             ),
           ),
           divider1,
+        ],
+      ),
+          ),
         ],
       ),
       Error(:final errMsg) => scrollErrorWidget(

@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/time_picker.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/models/dynamics/vote_model.dart';
 import 'package:PiliPlus/pages/dynamics_create_vote/controller.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
@@ -48,7 +49,6 @@ class _CreateVotePageState extends State<CreateVotePage> {
       fontSize: 15,
       color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.9),
     );
-    final padding = MediaQuery.viewPaddingOf(context);
     final divider = Divider(
       height: 20,
       thickness: 1,
@@ -59,12 +59,12 @@ class _CreateVotePageState extends State<CreateVotePage> {
         automaticallyImplyLeading: true,
         title: Text('${_controller.voteId != null ? '' : '发起'}投票'),
       ),
-      body: ListView(
-        padding: EdgeInsets.only(
-          left: padding.left + 16,
-          right: padding.right + 16,
-          bottom: padding.bottom + 100,
-        ),
+      body: CustomScrollView(
+        slivers: [
+          ViewSliverSafeArea.all(
+            minLeft: 16,
+            minRight: 16,
+            sliver: SliverList.list(
         children: [
           const Text('投票类型', style: TextStyle(fontSize: 14)),
           const SizedBox(height: 12),
@@ -125,7 +125,9 @@ class _CreateVotePageState extends State<CreateVotePage> {
                       ..updateCanCreate(),
                     desc: '选项${i + 1}',
                     hintText: '选项内容，最多20字',
-                    inputFormatters: [LengthLimitingTextInputFormatter(20)],
+                            inputFormatters: [
+                              LengthLimitingTextInputFormatter(20),
+                            ],
                   ),
                 )
                 ..add(divider);
@@ -150,8 +152,10 @@ class _CreateVotePageState extends State<CreateVotePage> {
                       ),
                       visualDensity: .standard,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      foregroundColor: theme.colorScheme.onSurfaceVariant,
-                      backgroundColor: theme.colorScheme.onInverseSurface,
+                              foregroundColor:
+                                  theme.colorScheme.onSurfaceVariant,
+                              backgroundColor:
+                                  theme.colorScheme.onInverseSurface,
                     ),
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
@@ -262,6 +266,9 @@ class _CreateVotePageState extends State<CreateVotePage> {
               child: const Text('发起投票'),
             );
           }),
+        ],
+      ),
+          ),
         ],
       ),
     );

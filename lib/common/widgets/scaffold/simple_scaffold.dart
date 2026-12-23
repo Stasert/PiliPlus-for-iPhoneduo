@@ -1,3 +1,22 @@
+// ignore_for_file: library_private_types_in_public_api
+
+/*
+ * This file is part of PiliPlus
+ *
+ * PiliPlus is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * PiliPlus is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with PiliPlus.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 import 'dart:math' as math;
 
 import 'package:PiliPlus/common/widgets/slotted_layout_helper.dart';
@@ -10,6 +29,7 @@ class SimpleScaffold extends StatelessWidget {
     this.backgroundColor,
     this.fab,
     this.appBar,
+    this.extendBodyBehindAppBar = false,
     this.overlayAppBar = false,
     required this.body,
   });
@@ -17,8 +37,9 @@ class SimpleScaffold extends StatelessWidget {
   final Color? backgroundColor;
   final Widget? fab;
   final Widget? appBar;
-  final bool overlayAppBar;
   final Widget body;
+  final bool extendBodyBehindAppBar;
+  final bool overlayAppBar;
 
   @override
   Widget build(BuildContext context) {
@@ -27,11 +48,12 @@ class SimpleScaffold extends StatelessWidget {
       child: ScaffoldLayout(
         fab: fab,
         appBar: appBar,
+        extendBodyBehindAppBar: extendBodyBehindAppBar,
         overlayAppBar: overlayAppBar,
         overlayTopInset: MediaQuery.paddingOf(context).top,
         body: MediaQuery.removePadding(
           context: context,
-          removeTop: appBar != null,
+          removeTop: appBar != null && !extendBodyBehindAppBar,
           child: body,
         ),
       ),
@@ -47,6 +69,7 @@ class ScaffoldLayout
     super.key,
     this.fab,
     this.appBar,
+    this.extendBodyBehindAppBar = false,
     this.overlayAppBar = false,
     this.overlayTopInset = 0,
     required this.body,
@@ -54,9 +77,10 @@ class ScaffoldLayout
 
   final Widget? fab;
   final Widget? appBar;
+  final Widget body;
+  final bool extendBodyBehindAppBar;
   final bool overlayAppBar;
   final double overlayTopInset;
-  final Widget body;
 
   @override
   Iterable<ScaffoldType> get slots => ScaffoldType.values;
@@ -69,22 +93,22 @@ class ScaffoldLayout
   };
 
   @override
-  SlottedContainerRenderObjectMixin<ScaffoldType, RenderBox> createRenderObject(
-    BuildContext context,
-  ) {
-    return _RenderScaffoldLayout(overlayAppBar, overlayTopInset);
+  _RenderScaffoldLayout createRenderObject(BuildContext context) {
+    return _RenderScaffoldLayout(
+      extendBodyBehindAppBar: extendBodyBehindAppBar,
+      overlayAppBar: overlayAppBar,
+      overlayTopInset: overlayTopInset,
+    );
   }
 
   @override
   void updateRenderObject(
     BuildContext context,
-    covariant SlottedContainerRenderObjectMixin<ScaffoldType, RenderBox>
-    renderObject,
+    _RenderScaffoldLayout renderObject,
   ) {
-    (renderObject as _RenderScaffoldLayout).setOverlay(
-      overlayAppBar,
-      overlayTopInset,
-    );
+    renderObject
+      ..extendBodyBehindAppBar = extendBodyBehindAppBar
+      ..setOverlay(overlayAppBar, overlayTopInset);
   }
 }
 
@@ -92,7 +116,25 @@ class _RenderScaffoldLayout extends RenderBox
     with
         SlottedContainerRenderObjectMixin<ScaffoldType, RenderBox>,
         SlottedLayoutMixin {
-  _RenderScaffoldLayout(this._overlayAppBar, this._overlayTopInset);
+  RenderBox? get fab => childForSlot(.fab);
+  RenderBox? get appBar => childForSlot(.appBar);
+  RenderBox get body => childForSlot(.body)!;
+
+  _RenderScaffoldLayout({
+    required bool extendBodyBehindAppBar,
+    bool overlayAppBar = false,
+    double overlayTopInset = 0,
+  }) : _extendBodyBehindAppBar = extendBodyBehindAppBar,
+       _overlayAppBar = overlayAppBar,
+       _overlayTopInset = overlayTopInset;
+
+  bool _extendBodyBehindAppBar;
+  set extendBodyBehindAppBar(bool value) {
+    if (_extendBodyBehindAppBar == value) return;
+    _extendBodyBehindAppBar = value;
+    markNeedsLayout();
+  }
+
   bool _overlayAppBar;
   double _overlayTopInset;
   void setOverlay(bool overlay, double top) {
@@ -101,10 +143,6 @@ class _RenderScaffoldLayout extends RenderBox
     _overlayTopInset = top;
     markNeedsLayout();
   }
-
-  RenderBox? get fab => childForSlot(.fab);
-  RenderBox? get appBar => childForSlot(.appBar);
-  RenderBox get body => childForSlot(.body)!;
 
   @override
   Iterable<ScaffoldType> get slots => ScaffoldType.values;
@@ -125,12 +163,17 @@ class _RenderScaffoldLayout extends RenderBox
       ).height;
       setOffset(appBar, .zero);
 
-      final reservedHeight = _overlayAppBar ? _overlayTopInset : appBarHeight;
-      bodyOffset = Offset(0, reservedHeight);
-      bodyConstraints = BoxConstraints.tightFor(
-        width: constraints.maxWidth,
-        height: math.max(constraints.maxHeight - reservedHeight, 0.0),
-      );
+      if (_extendBodyBehindAppBar) {
+        bodyOffset = .zero;
+        bodyConstraints = constraints;
+      } else {
+        final reservedHeight = _overlayAppBar ? _overlayTopInset : appBarHeight;
+        bodyOffset = Offset(0, reservedHeight);
+        bodyConstraints = BoxConstraints.tightFor(
+          width: constraints.maxWidth,
+          height: math.max(constraints.maxHeight - reservedHeight, 0.0),
+        );
+      }
     } else {
       bodyOffset = .zero;
       bodyConstraints = constraints;
@@ -160,9 +203,8 @@ class _RenderScaffoldLayout extends RenderBox
       }
     }
 
-    if (!_overlayAppBar) doPaint(appBar);
     doPaint(body);
-    if (_overlayAppBar) doPaint(appBar);
+    doPaint(appBar);
     doPaint(fab);
   }
 }

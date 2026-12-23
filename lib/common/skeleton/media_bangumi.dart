@@ -17,7 +17,7 @@ class _MediaPgcSkeletonState extends State<MediaPgcSkeleton> {
     return Skeleton(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
-          Style.safeSpace,
+          railLeadingSpace(context, Style.safeSpace),
           5,
           railTrailingSpace(context, Style.safeSpace),
           5,

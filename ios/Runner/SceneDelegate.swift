@@ -3,6 +3,75 @@ import UIKit
 import Symbols
 import SwiftUI
 
+/// Physical side of the window's system bar, independent of language direction.
+enum DuoRailSide: String {
+  case left, right
+
+  @available(iOS 26.0, *)
+  static func resolve(in view: UIView) -> DuoRailSide? {
+    #if compiler(>=6.4)
+      if #available(iOS 27.1, *) {
+        let rtl = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        switch view.traitCollection.verticalBarEdge {
+        case .leading: return rtl ? .right : .left
+        case .trailing: return rtl ? .left : .right
+        default: return nil
+        }
+      }
+    #endif
+    return nil
+  }
+}
+
+struct DuoRailPlacement {
+  // R20's normal right-hand command origin, in UIKit points. A fresh left
+  // window has no previous trailing anchor; retain the same normal height.
+  static let normalCommandTop: CGFloat = 176
+
+  static func centerX(bounds: CGRect, side: DuoRailSide, railWidth: CGFloat,
+    anchor: CGRect) -> CGFloat {
+    let margin = max(48, railWidth / 2)
+    let fallback = side == .left ? bounds.minX + margin : bounds.maxX - margin
+    // A trait update can precede UIKit's anchor relocation. Never reuse an
+    // anchor from the opposite edge during a live window move/resize.
+    let valid = side == .left
+      ? anchor.midX >= bounds.minX + 22 && anchor.midX <= bounds.minX + max(72, railWidth)
+      : anchor.midX <= bounds.maxX - 22 && anchor.midX >= bounds.maxX - max(72, railWidth)
+    return valid && anchor.midX.isFinite ? anchor.midX : fallback
+  }
+
+  static func videoFrame(in bounds: CGRect, from frame: [String: Double]?) -> CGRect? {
+    guard let frame, !bounds.isEmpty,
+      let bottom = frame["bottom"], let right = frame["right"],
+      bottom.isFinite, right.isFinite, bottom > 0, bottom <= 1.001 else { return nil }
+    let left = frame["left"] ?? 0
+    guard left.isFinite, left >= 0, right > left, right <= 1.001 else { return nil }
+    if let aspect = frame["aspect"],
+      !aspect.isFinite || abs(aspect - bounds.width / max(1, bounds.height)) > 0.03 { return nil }
+    return CGRect(x: bounds.minX + left * bounds.width, y: bounds.minY,
+      width: (right - left) * bounds.width, height: bottom * bounds.height)
+  }
+
+  static func overlapsRail(_ player: CGRect, in bounds: CGRect, side: DuoRailSide,
+    railWidth: CGFloat) -> Bool {
+    side == .left ? player.minX < bounds.minX + railWidth : player.maxX > bounds.maxX - railWidth
+  }
+
+  /// Avoid the actual player on either window edge, including a narrow
+  /// inner-display split. Physical screen size does not describe this overlap.
+  static func videoDockTop(bounds: CGRect, side: DuoRailSide, railWidth: CGFloat,
+    anchorTop: CGFloat, frame: [String: Double]?, enabled: Bool) -> CGFloat {
+    guard enabled, let player = videoFrame(in: bounds, from: frame),
+      overlapsRail(player, in: bounds, side: side, railWidth: railWidth) else { return anchorTop }
+    return max(anchorTop, player.maxY + 8)
+  }
+
+  static func commandTop(side: DuoRailSide, anchorTop: CGFloat,
+    trailingReference: CGFloat?) -> CGFloat {
+    side == .left ? max(anchorTop, max(normalCommandTop, trailingReference ?? normalCommandTop)) : anchorTop
+  }
+}
+
 class SceneDelegate: FlutterSceneDelegate {
   @available(iOS 26.0, *)
   override func preferredWindowingControlStyle(
@@ -50,6 +119,15 @@ class SceneDelegate: FlutterSceneDelegate {
       navigation.onVisibilityChange = { [weak tabs] back, actions, video, home in
         tabs?.publishBarVisibility(back: back, actions: actions, video: video, home: home)
       }
+      navigation.onTopTabSelected = { [weak tabs] group, index in
+        tabs?.notifyTopTabSelected(group: group, index: index)
+      }
+      navigation.onTopTabReselected = { [weak tabs] group, index in
+        tabs?.notifyTopTabReselected(group: group, index: index)
+      }
+      navigation.onTopTabBarTopChange = { [weak tabs] top in
+        tabs?.notifyTopTabBarTop(top)
+      }
       window.rootViewController = navigation
     }
   }
@@ -81,6 +159,8 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
   }
 
   private var safeArea = UIEdgeInsets.zero
+  private var reportedRailSide: DuoRailSide?
+  private var layoutRailSide: DuoRailSide?
   private var canGoBack = false
   private var isPlayerFullScreen = false
   private var tabsConfigured = false
@@ -136,7 +216,10 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
       setTabBarHidden(hidden, animated: hasVerticalBar ? false : animated)
     }
     let interactive = !canGoBack && !interactionBlocked && railTransition == nil && !fullScreen
-    flutterSurface?.railWidth = hasVerticalBar ? max(72, max(safeArea.right, view.safeAreaInsets.right)) : 0
+    let side = DuoRailSide.resolve(in: view) ?? .right
+    let inset = side == .left ? max(safeArea.left, view.safeAreaInsets.left) : max(safeArea.right, view.safeAreaInsets.right)
+    flutterSurface?.railSide = side
+    flutterSurface?.railWidth = hasVerticalBar ? max(72, inset) : 0
     flutterSurface?.passesRootRailTouches = hasVerticalBar && interactive
   }
 
@@ -167,6 +250,21 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
     channel?.invokeMethod("backButtonVisible", arguments: back)
     channel?.invokeMethod("pageActionsVisible", arguments: actions)
     channel?.invokeMethod("videoNavigationEnabled", arguments: video)
+  }
+
+  func notifyTopTabSelected(group: String, index: Int) {
+    channel?.invokeMethod("topTabSelected", arguments: ["group": group, "index": index])
+  }
+
+  func notifyTopTabReselected(group: String, index: Int) {
+    channel?.invokeMethod("topTabReselected", arguments: ["group": group, "index": index])
+  }
+
+  private var reportedTopTabBarTop: CGFloat?
+  func notifyTopTabBarTop(_ top: CGFloat) {
+    guard reportedTopTabBarTop != top else { return }
+    reportedTopTabBarTop = top
+    channel?.invokeMethod("topTabBarTop", arguments: Double(top))
   }
 
   private func makeHost() -> FlutterHostViewController {
@@ -216,10 +314,12 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
     if mainHidesStatusBar {
       insets.top = safeArea.top
     }
-    guard insets != self.safeArea else { return }
+    let side = DuoRailSide.resolve(in: view)
+    guard insets != self.safeArea || side != reportedRailSide else { return }
     self.safeArea = insets
+    reportedRailSide = side
     self.updateBackButton()
-    self.channel?.invokeMethod("safeArea", arguments: Self.encode(insets))
+    self.channel?.invokeMethod("safeArea", arguments: Self.encode(insets, side: side))
   }
 
   // iPhone Duo unfolded in portrait: the status bar sits only in the top-right
@@ -264,10 +364,11 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
     #endif
   }
 
-  private static func encode(_ insets: UIEdgeInsets) -> [String: Double] {
+  private static func encode(_ insets: UIEdgeInsets, side: DuoRailSide?) -> [String: Any] {
     [
       "top": insets.top, "left": insets.left,
       "bottom": insets.bottom, "right": insets.right,
+      "railSide": side?.rawValue ?? "none",
     ]
   }
 
@@ -299,11 +400,30 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
         let color = UIColor(red: CGFloat((argb >> 16) & 255) / 255,
           green: CGFloat((argb >> 8) & 255) / 255, blue: CGFloat(argb & 255) / 255,
           alpha: CGFloat((argb >> 24) & 255) / 255)
-        let style: UIUserInterfaceStyle = (args["dark"] as? Bool ?? false) ? .dark : .light
+        let dark = args["dark"] as? Bool ?? false
+        let style: UIUserInterfaceStyle = dark ? .dark : .light
         overrideUserInterfaceStyle = style
         view.backgroundColor = color
         navigationHost?.overrideUserInterfaceStyle = style
         navigationHost?.view.backgroundColor = color
+        if let accentArgb = args["accent"] as? Int {
+          let accent = UIColor(red: CGFloat((accentArgb >> 16) & 255) / 255,
+            green: CGFloat((accentArgb >> 8) & 255) / 255, blue: CGFloat(accentArgb & 255) / 255,
+            alpha: CGFloat((accentArgb >> 24) & 255) / 255)
+          let onAccent: UIColor
+          if let onAccentArgb = args["onAccent"] as? Int {
+            onAccent = UIColor(red: CGFloat((onAccentArgb >> 16) & 255) / 255,
+              green: CGFloat((onAccentArgb >> 8) & 255) / 255, blue: CGFloat(onAccentArgb & 255) / 255,
+              alpha: CGFloat((onAccentArgb >> 24) & 255) / 255)
+          } else {
+            onAccent = .white
+          }
+          tabBar.tintColor = accent
+          view.tintColor = accent
+          navigationHost?.setAccentAppearance(accent: accent, onAccent: onAccent, dark: dark)
+        } else {
+          navigationHost?.setAppearanceDark(dark)
+        }
       }
       result(nil)
     case "setRailTransition":
@@ -359,7 +479,7 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
     case "getNavigationCapabilities":
       result(["verticalRail": hasVerticalBar, "commentActions": true])
     case "getSafeArea":
-      result(Self.encode(safeArea))
+      result(Self.encode(safeArea, side: DuoRailSide.resolve(in: view)))
     case "getTopBarRegion":
       result(topBarRegion)
     case "setMainHidesStatusBar":
@@ -397,6 +517,35 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
 
       }
       result(nil)
+    case "setTopTabBar":
+      if let args = call.arguments as? [String: Any] {
+        navigationHost?.setTopTabBar(
+          visible: args["visible"] as? Bool ?? false,
+          group: args["group"] as? String ?? "",
+          titles: args["titles"] as? [String] ?? [],
+          selected: args["selected"] as? Int ?? 0,
+          leadingInset: CGFloat(args["leadingInset"] as? Double ?? 0),
+          trailingInset: CGFloat(args["trailingInset"] as? Double ?? 0))
+      }
+      result(nil)
+    case "setTopTabSelected":
+      if let args = call.arguments as? [String: Any] {
+        navigationHost?.setTopTabSelected(
+          group: args["group"] as? String ?? "",
+          selected: args["selected"] as? Int ?? 0)
+      }
+      result(nil)
+    case "setTopTabBarCollapse":
+      if let args = call.arguments as? [String: Any] {
+        navigationHost?.setTopTabBarCollapseProgress(
+          CGFloat(args["progress"] as? Double ?? 0),
+          animated: args["animated"] as? Bool ?? false)
+      }
+      result(nil)
+    case "setTopTabBarCollapsed":
+      let collapsed = call.arguments as? Bool ?? false
+      navigationHost?.setTopTabBarCollapseProgress(collapsed ? 1 : 0, animated: true)
+      result(nil)
     case "setHidden":
       requestedTabBarHidden = call.arguments as? Bool ?? false
       updateTabBarVisibility(animated: true)
@@ -427,6 +576,10 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
     _ tabBarController: UITabBarController, shouldSelect viewController: UIViewController
   ) -> Bool {
     guard !canGoBack, !interactionBlocked, railTransition == nil else { return false }
+    if viewController === selectedViewController {
+      channel?.invokeMethod("select", arguments: selectedIndex)
+      return false
+    }
     // Move the Flutter view into the tab before UIKit shows it.
     (viewController as? FlutterHostViewController)?.embed(flutterViewController)
     return true
@@ -450,15 +603,36 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
   private var isVerticalBarHidden: Bool {
     guard hasVerticalBar else { return false }
     return DuoStatusBarPolicy.hidesStatusIcons(
-      inner: isInnerDisplay, playerFullScreen: isPlayerFullScreen, video: videoChrome)
+      inner: isInnerDisplay, side: DuoRailSide.resolve(in: view),
+      windowSize: view.window?.bounds.size ?? .zero,
+      screenSize: view.window?.windowScene?.screen.bounds.size ?? .zero,
+      playerFullScreen: isPlayerFullScreen, video: videoChrome)
   }
   private var sentVerticalBarHidden = false
+  private var videoRailStatusBarStyle: UIStatusBarStyle?
+
+  private func statusBarStyleOverVideoDetails() -> UIStatusBarStyle? {
+    guard canGoBack, let side = layoutRailSide, let window = view.window,
+      let video = videoChrome, let dark = video["detailsBackgroundDark"] as? Bool else { return nil }
+    let style: UIStatusBarStyle = dark ? .lightContent : .darkContent
+    if video["collapsed"] as? Bool == true { return style }
+    guard let player = DuoRailPlacement.videoFrame(in: window.bounds,
+      from: video["frame"] as? [String: Double]) else { return nil }
+    let inset = side == .left ? window.safeAreaInsets.left : window.safeAreaInsets.right
+    // In a split layout the status rail can sit over the details pane while
+    // Flutter requests a light status bar for the black player header.
+    return DuoRailPlacement.overlapsRail(player, in: window.bounds, side: side,
+      railWidth: max(72, inset)) ? nil : style
+  }
 
   private func verticalBarDidChange(forceStatusUpdate: Bool = false) {
     updateTabBarVisibility(animated: true)
     let hidden = isVerticalBarHidden
+    let style = statusBarStyleOverVideoDetails()
+    let styleChanged = style != videoRailStatusBarStyle
+    videoRailStatusBarStyle = style
     guard hidden != sentVerticalBarHidden else {
-      if forceStatusUpdate { setNeedsStatusBarAppearanceUpdate() }
+      if forceStatusUpdate || styleChanged { setNeedsStatusBarAppearanceUpdate() }
       return
     }
     sentVerticalBarHidden = hidden
@@ -494,20 +668,29 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
     hasVerticalBar ? isVerticalBarHidden : (mainHidesStatusBar || super.prefersStatusBarHidden)
   }
 
+  override var childForStatusBarStyle: UIViewController? {
+    videoRailStatusBarStyle == nil ? super.childForStatusBarStyle : nil
+  }
+
+  override var preferredStatusBarStyle: UIStatusBarStyle {
+    videoRailStatusBarStyle ?? super.preferredStatusBarStyle
+  }
+
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     updateBackButton()
     // The vertical bar edge stays set while the status bar is hidden, and
     // changes when the device folds or unfolds.
-    var hasVerticalBar = false
-    #if compiler(>=6.4)
-      if #available(iOS 27.1, *) {
-        hasVerticalBar = traitCollection.verticalBarEdge != .unspecified
-      }
-    #endif
+    let side = DuoRailSide.resolve(in: view)
+    let edgeChanged = layoutRailSide != side
+    layoutRailSide = side
+    let hasVerticalBar = side != nil
     if hasVerticalBar != self.hasVerticalBar {
       self.hasVerticalBar = hasVerticalBar
       channel?.invokeMethod("rightRailDevice", arguments: hasVerticalBar)
+    }
+    if edgeChanged, let host = safeAreaHost {
+      publishSafeArea(host.view.safeAreaInsets, of: host)
     }
     verticalBarDidChange()
   }
@@ -637,9 +820,11 @@ extension Array {
 /// The root page leaves its rail transparent; detail pages paint it normally.
 final class DuoFlutterSurfaceView: UIView {
   var railWidth: CGFloat = 0
+  var railSide = DuoRailSide.right
   var passesRootRailTouches = false
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-    if passesRootRailTouches && point.x >= bounds.width - railWidth { return false }
+    let inRail = railSide == .left ? point.x <= bounds.minX + railWidth : point.x >= bounds.maxX - railWidth
+    if passesRootRailTouches && inRail { return false }
     return super.point(inside: point, with: event)
   }
 }
@@ -681,10 +866,26 @@ struct DuoRailMotion {
 /// Fullscreen takes precedence over the inner display's normal persistent icons.
 /// Either fullscreen signal is sufficient while Dart/native updates settle.
 struct DuoStatusBarPolicy {
-  static func hidesStatusIcons(inner: Bool, playerFullScreen: Bool, video: [String: Any]?) -> Bool {
+  static func followsVideoVisibility(inner: Bool, side: DuoRailSide?,
+    windowSize: CGSize, screenSize: CGSize) -> Bool {
+    if !inner { return true }
+    // A split window is smaller than the physical inner display even after
+    // orientation swaps its axes. Full inner windows and left splits retain
+    // their persistent icons. Invalid/transitional sizes keep them visible.
+    guard side == .right, windowSize.width.isFinite, windowSize.height.isFinite,
+      screenSize.width.isFinite, screenSize.height.isFinite,
+      min(windowSize.width, windowSize.height) > 0,
+      min(screenSize.width, screenSize.height) > 0 else { return false }
+    return min(windowSize.width, windowSize.height)
+      < min(screenSize.width, screenSize.height) - 1
+  }
+
+  static func hidesStatusIcons(inner: Bool, side: DuoRailSide?,
+    windowSize: CGSize, screenSize: CGSize,
+    playerFullScreen: Bool, video: [String: Any]?) -> Bool {
     if playerFullScreen || (video?["fullScreen"] as? Bool ?? false) { return true }
-    if inner { return false }
-    guard let video else { return false }
+    guard followsVideoVisibility(inner: inner, side: side,
+      windowSize: windowSize, screenSize: screenSize), let video else { return false }
     return !(video["collapsed"] as? Bool ?? false)
       && !(video["paused"] as? Bool ?? false)
   }
@@ -777,6 +978,15 @@ private final class DuoRailDisplayLinkTarget: NSObject {
   @objc func refresh() { tick?() }
 }
 
+@available(iOS 26.0, *)
+private struct DuoGlassMenuItem: Identifiable, Equatable {
+  var id: String
+  var title: String
+  var symbol: String? = nil
+  var destructive = false
+  var enabled = true
+}
+
 // These controls use Apple's glass renderer and interaction directly. No
 // isHighlighted overrides, pressed backgrounds, transforms or custom ButtonStyle.
 @available(iOS 26.0, *)
@@ -788,7 +998,9 @@ private struct DuoGlassAction: Identifiable, Equatable {
   var enabled = true
   var selected = false
   var color: UIColor = .label
+  var tintColor: UIColor? = nil
   var badge: String? = nil
+  var menu: [DuoGlassMenuItem] = []
   var height: CGFloat { count == nil ? 44 : 48 }
 }
 
@@ -796,6 +1008,8 @@ private struct DuoGlassAction: Identifiable, Equatable {
 private struct DuoGlassState: Equatable {
   var commands: [DuoGlassAction] = []
   var fullscreen: DuoGlassAction? = nil
+  var topExtras: [DuoGlassAction] = []
+  var overflow: [DuoGlassAction] = []
   var visible = false
   var enabled = true
   var standalone = false
@@ -826,8 +1040,7 @@ private struct DuoGlassControls: View {
   @Namespace private var glassNamespace
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  private func control(_ action: DuoGlassAction, union: String, glassID: String) -> some View {
-    Button { model.onAction?(action.id) } label: {
+  private func controlLabel(_ action: DuoGlassAction) -> some View {
       VStack(spacing: action.count == nil ? 0 : 3) {
         Image(systemName: action.symbol)
           .font(.system(size: 18.5))
@@ -839,6 +1052,45 @@ private struct DuoGlassControls: View {
       .foregroundStyle(Color(uiColor: action.color))
       .frame(width: 44, height: action.height)
       .contentShape(Capsule())
+  }
+
+  private func control(_ action: DuoGlassAction, union: String, glassID: String) -> some View {
+    Group {
+      if action.id == "railMore" {
+        Menu {
+          ForEach(model.state.overflow) { choice in
+            Button { model.onAction?(choice.id) } label: {
+              Label(choice.title, systemImage: choice.symbol)
+            }
+            .disabled(!choice.enabled)
+          }
+        } label: {
+          controlLabel(action)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+      } else if !action.menu.isEmpty {
+        Menu {
+          ForEach(action.menu) { choice in
+            Button(role: choice.destructive ? .destructive : nil) {
+              model.onAction?(choice.id)
+            } label: {
+              if let symbol = choice.symbol, !symbol.isEmpty {
+                Label(choice.title, systemImage: symbol)
+              } else {
+                Text(choice.title)
+              }
+            }
+            .disabled(!choice.enabled)
+          }
+        } label: {
+          controlLabel(action)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+      } else {
+        Button { model.onAction?(action.id) } label: { controlLabel(action) }
+      }
     }
     .buttonStyle(.plain)
     .overlay(alignment: .topTrailing) {
@@ -851,10 +1103,17 @@ private struct DuoGlassControls: View {
     }
     // Apple documents interactive() as providing the same fluid reaction as
     // the built-in glass ButtonStyle, including on custom-sized controls.
-    .glassEffect(.regular.interactive(), in: .capsule)
+    .glassEffect(
+      action.tintColor.map { Glass.regular.tint(Color(uiColor: $0)).interactive() }
+        ?? Glass.regular.interactive(),
+      in: .capsule
+    )
     .glassEffectUnion(id: union, namespace: glassNamespace)
     .glassEffectID(glassID, in: glassNamespace)
-    .glassEffectTransition(reduceMotion || model.state.standalone || union == "fullscreen" ? .materialize : .matchedGeometry)
+    .glassEffectTransition(
+      reduceMotion || model.state.standalone || union == "fullscreen" || union.hasPrefix("extra-")
+        ? .materialize : .matchedGeometry
+    )
     .disabled(!action.enabled)
     .accessibilityLabel(action.title)
     .accessibilityValue(action.count ?? "")
@@ -874,6 +1133,9 @@ private struct DuoGlassControls: View {
           if let fullscreen = model.state.fullscreen {
             control(fullscreen, union: "fullscreen", glassID: "fullscreen")
           }
+          ForEach(model.state.topExtras) { extra in
+            control(extra, union: "extra-\(extra.id)", glassID: "extra-\(extra.id)")
+          }
         }
       }
     }
@@ -887,6 +1149,7 @@ private struct DuoGlassControls: View {
 private final class DuoGlassHost: UIView {
   let model = DuoGlassModel()
   private var hostingContent: UIView?
+  private var overlayController: UIHostingController<DuoGlassControls>?
   private var appearanceGeneration = 0
   private var pendingAppearance: (state: DuoGlassState, generation: Int, completion: (() -> Void)?)?
   private var appearanceLink: CADisplayLink?
@@ -962,12 +1225,22 @@ private final class DuoGlassHost: UIView {
 
   deinit { appearanceLink?.invalidate() }
 
-  func install() {
+  func install(inWindowRail: Bool = false) {
     guard hostingContent == nil else { return }
-    // UIHostingConfiguration embeds SwiftUI content without adding a child to
-    // UINavigationController's managed stack or changing topViewController.
-    let content = UIHostingConfiguration { DuoGlassControls(model: model).ignoresSafeArea() }
-      .margins(.all, 0).makeContentView()
+    let content: UIView
+    if inWindowRail {
+      // UIKit positions this overlay inside the window's rail. Forwarding the
+      // root safe area to SwiftUI shifts the glass inside its 44 pt host.
+      let controller = UIHostingController(rootView: DuoGlassControls(model: model))
+      controller.safeAreaRegions = []
+      // This glass overlay is view-only. Keep it out of the navigation
+      // controller's containment, which controls the system tab bar layering.
+      overlayController = controller
+      content = controller.view
+    } else {
+      content = UIHostingConfiguration { DuoGlassControls(model: model).ignoresSafeArea() }
+        .margins(.all, 0).makeContentView()
+    }
     content.backgroundColor = .clear
     content.clipsToBounds = false
     addSubview(content)
@@ -977,14 +1250,539 @@ private final class DuoGlassHost: UIView {
     clipsToBounds = false
   }
   override var intrinsicContentSize: CGSize {
-    CGSize(width: 44, height: model.state.commands.reduce(CGFloat.zero) { $0 + $1.height } + (model.state.fullscreen == nil ? 0 : 56))
+    let base = model.state.commands.reduce(CGFloat.zero) { $0 + $1.height }
+    let full: CGFloat = model.state.fullscreen == nil ? 0 : 56
+    let extras = model.state.topExtras.reduce(CGFloat.zero) { $0 + 12 + $1.height }
+    return CGSize(width: 44, height: base + full + extras)
   }
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
     let state = model.state
     guard state.visible, state.enabled, point.x >= 0, point.x <= 44 else { return false }
-    let height = state.commands.reduce(CGFloat.zero) { $0 + $1.height }
-    if point.y >= 0 && point.y <= height { return true }
-    return state.fullscreen != nil && point.y >= height + 12 && point.y <= height + 56
+    var y = state.commands.reduce(CGFloat.zero) { $0 + $1.height }
+    if point.y >= 0 && point.y <= y { return true }
+    if let fullscreen = state.fullscreen {
+      let top = y + 12
+      let bottom = top + fullscreen.height
+      if point.y >= top && point.y <= bottom { return true }
+      y = bottom
+    }
+    for extra in state.topExtras {
+      let top = y + 12
+      let bottom = top + extra.height
+      if point.y >= top && point.y <= bottom { return true }
+      y = bottom
+    }
+    return false
+  }
+}
+
+/// Stack container that only intercepts touches inside its interactive subviews.
+/// Keeping its height constant avoids resizing SwiftUI's glass host on tab switch.
+private final class DuoPassthroughStackView: UIStackView {
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    return hit === self ? nil : hit
+  }
+}
+
+@available(iOS 26.0, *)
+private struct DuoTopTabBarState: Equatable {
+  var visible = false
+  var collapseProgress: CGFloat = 0
+  var group = ""
+  var titles: [String] = []
+  var selected = 0
+  var accentColor: UIColor = .tintColor
+  var dark = false
+
+  var isEffectivelyCollapsed: Bool { collapseProgress >= 0.5 }
+}
+
+/// 100% native iOS 26 UIKit UITabBar used as the floating top section bar.
+/// Uses a single shared UITabBar instance across root groups ("home" / "dynamics")
+/// so switching between groups with different widths continuously morphs (widens /
+/// narrows) the Liquid Glass capsule, while same-width switches crossfade inner
+/// options without any jump. Preserves Apple's full native Liquid Glass platter:
+/// pressing & holding ANY tab (even unselected) lifts the chromatic loupe with
+/// the accent color shining through behind the moving glass viewport.
+@available(iOS 26.0, *)
+private final class DuoTopTabBarBlurModel: ObservableObject {
+  @Published var blurRadius: CGFloat = 0
+  @Published var width: CGFloat = 0
+}
+
+@available(iOS 26.0, *)
+private struct DuoTopTabBarRepresentable: UIViewRepresentable {
+  let tabBar: UITabBar
+  let width: CGFloat
+
+  func makeUIView(context: Context) -> UITabBar { tabBar }
+  func updateUIView(_ uiView: UITabBar, context: Context) {}
+
+  func sizeThatFits(
+    _ proposal: ProposedViewSize,
+    uiView: UITabBar,
+    context: Context
+  ) -> CGSize? {
+    CGSize(
+      width: width > 1 ? width : (proposal.width ?? uiView.bounds.width),
+      height: DuoTopTabBarHost.barFrameHeight
+    )
+  }
+}
+
+@available(iOS 26.0, *)
+private struct DuoTopTabBarBlurContainer: View {
+  let tabBar: UITabBar
+  @ObservedObject var model: DuoTopTabBarBlurModel
+
+  var body: some View {
+    DuoTopTabBarRepresentable(tabBar: tabBar, width: model.width)
+      .frame(
+        width: model.width > 1 ? model.width : nil,
+        height: DuoTopTabBarHost.barFrameHeight
+      )
+      .blur(radius: model.blurRadius)
+  }
+}
+
+@available(iOS 26.0, *)
+private final class DuoTopTabBarHost: UIView, UITabBarDelegate {
+  var onSelect: ((String, Int) -> Void)?
+  var onReselect: ((String, Int) -> Void)?
+  private(set) var state = DuoTopTabBarState()
+
+  // iOS 26 UITabBar reserves 21pt at the bottom of its bounds for the home
+  // indicator margin (83pt default -> 62pt platter). Setting frame height to
+  // 61pt yields an exact 40pt floating Liquid Glass capsule matching 2.2.1 (5872).
+  static let platterHeight: CGFloat = 40
+  static let barFrameHeight: CGFloat = 61
+  private static let horizontalBarMargin: CGFloat = 42
+
+  var preferredBarHeight: CGFloat { Self.barFrameHeight }
+
+  private let tabBar = UITabBar()
+  private let blurModel = DuoTopTabBarBlurModel()
+  private lazy var blurHost: UIHostingController<DuoTopTabBarBlurContainer> = {
+    let controller = UIHostingController(
+      rootView: DuoTopTabBarBlurContainer(tabBar: tabBar, model: blurModel)
+    )
+    controller.view.backgroundColor = .clear
+    controller.view.clipsToBounds = false
+    controller.safeAreaRegions = []
+    return controller
+  }()
+  private var appliedTitles: [String] = []
+  private var activeGroup: String?
+  private var appliedAccent: UIColor?
+  private var appliedDark: Bool?
+  private var isShown = false
+  private var appliedCollapseProgress: CGFloat = 0
+  private var collapseAnimator: UIViewPropertyAnimator?
+  private var currentBarWidth: CGFloat = 0
+  private var currentTopOffset: CGFloat = 12
+  private var installed = false
+
+  deinit {
+    collapseAnimator?.stopAnimation(true)
+  }
+
+  func install() {
+    guard !installed else { return }
+    installed = true
+    backgroundColor = .clear
+    clipsToBounds = false
+    tabBar.delegate = self
+    tabBar.accessibilityIdentifier = "piliplus.topTabBar"
+    tabBar.itemPositioning = .automatic
+    let hostView = blurHost.view!
+    hostView.alpha = 0
+    hostView.isHidden = true
+    addSubview(hostView)
+  }
+
+  func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+    guard state.visible, !state.isEffectivelyCollapsed, !state.group.isEmpty else { return }
+    let index = item.tag
+    guard index >= 0, index < state.titles.count else { return }
+    if index == state.selected {
+      onReselect?(state.group, index)
+    } else {
+      state.selected = index
+      onSelect?(state.group, index)
+    }
+  }
+
+  private func applyAppearance(accent: UIColor) {
+    tabBar.tintColor = accent
+    let appearance = UITabBarAppearance()
+    appearance.configureWithDefaultBackground()
+    let verticalCenter = UIOffset(horizontal: 0, vertical: -11)
+    let normalAttrs: [NSAttributedString.Key: Any] = [
+      .font: UIFont.systemFont(ofSize: 14, weight: .medium),
+    ]
+    let selectedAttrs: [NSAttributedString.Key: Any] = [
+      .font: UIFont.systemFont(ofSize: 14, weight: .semibold),
+      .foregroundColor: accent,
+    ]
+    for layout in [
+      appearance.stackedLayoutAppearance,
+      appearance.inlineLayoutAppearance,
+      appearance.compactInlineLayoutAppearance,
+    ] {
+      layout.normal.titleTextAttributes = normalAttrs
+      layout.selected.titleTextAttributes = selectedAttrs
+      layout.normal.titlePositionAdjustment = verticalCenter
+      layout.selected.titlePositionAdjustment = verticalCenter
+    }
+    tabBar.standardAppearance = appearance
+    tabBar.scrollEdgeAppearance = appearance
+  }
+
+  private func targetBarWidth(for titles: [String]) -> CGFloat {
+    guard bounds.width > 1, !titles.isEmpty else { return max(0, bounds.width) }
+    let font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+    let maxLabelWidth = titles.reduce(CGFloat(28)) { current, title in
+      max(current, ceil((title as NSString).size(withAttributes: [.font: font]).width))
+    }
+    // Pure standard UITabBar sizing (~56pt per 2-char Chinese tab): keeps all
+    // labels clear of the native selection pill, preserves exact 4pt concentric
+    // capsule margins on end tabs, and gives Home (6 tabs) vs Dynamics (5 tabs)
+    // distinct widths for continuous widen/narrow morphing.
+    let perItemWidth = max(56, maxLabelWidth + 28)
+    let maxPlatterWidth = max(120, bounds.width)
+    let platterWidth = min(maxPlatterWidth, CGFloat(titles.count) * perItemWidth + 12)
+    return platterWidth + Self.horizontalBarMargin
+  }
+
+  private func makeItems(for titles: [String]) -> [UITabBarItem] {
+    titles.enumerated().map { idx, title -> UITabBarItem in
+      let item = UITabBarItem(title: title, image: nil, tag: idx)
+      item.titlePositionAdjustment = UIOffset(horizontal: 0, vertical: -11)
+      return item
+    }
+  }
+
+  private var barContainerView: UIView { blurHost.view! }
+
+  private func applyBarGeometry(width: CGFloat) {
+    guard width > 1 else { return }
+    currentBarWidth = width
+    if abs(blurModel.width - width) > 0.5 {
+      var transaction = Transaction()
+      transaction.disablesAnimations = true
+      withTransaction(transaction) {
+        blurModel.width = width
+      }
+    }
+    let targetBounds = CGRect(x: 0, y: 0, width: width, height: Self.barFrameHeight)
+    let targetCenter = CGPoint(x: bounds.midX, y: Self.barFrameHeight / 2)
+    let container = barContainerView
+    if container.bounds != targetBounds {
+      container.bounds = targetBounds
+    }
+    if container.center != targetCenter {
+      container.center = targetCenter
+    }
+    if tabBar.bounds != targetBounds {
+      tabBar.bounds = targetBounds
+    }
+    if tabBar.center != CGPoint(x: width / 2, y: Self.barFrameHeight / 2) {
+      tabBar.center = CGPoint(x: width / 2, y: Self.barFrameHeight / 2)
+    }
+  }
+
+  private func collapseTransform(for progress: CGFloat, topOffset: CGFloat) -> CGAffineTransform {
+    let p = min(max(0, progress), 1)
+    if UIAccessibility.isReduceMotionEnabled || p <= 0.0001 {
+      return .identity
+    }
+    let travel = topOffset + Self.platterHeight + 6
+    return CGAffineTransform(translationX: 0, y: -travel * p)
+  }
+
+  private func collapseAlpha(for progress: CGFloat) -> CGFloat {
+    let p = min(max(0, progress), 1)
+    if UIAccessibility.isReduceMotionEnabled {
+      return 1 - p
+    }
+    let fadeStart: CGFloat = 0.16
+    let fadeEnd: CGFloat = 0.90
+    if p <= fadeStart { return 1 }
+    if p >= fadeEnd { return 0 }
+    return 1 - (p - fadeStart) / (fadeEnd - fadeStart)
+  }
+
+  private func collapseBlurRadius(for progress: CGFloat) -> CGFloat {
+    let p = min(max(0, progress), 1)
+    guard !UIAccessibility.isReduceTransparencyEnabled, p > 0.005 else { return 0 }
+    return p * 12
+  }
+
+  private func setBlurRadius(_ radius: CGFloat, animated: Bool) {
+    if abs(blurModel.blurRadius - radius) < 0.05 { return }
+    if animated {
+      withAnimation(.spring(duration: 0.30, bounce: 0.1)) {
+        blurModel.blurRadius = radius
+      }
+    } else {
+      var transaction = Transaction()
+      transaction.disablesAnimations = true
+      withTransaction(transaction) {
+        blurModel.blurRadius = radius
+      }
+    }
+  }
+
+  private func stopCollapseAnimator() {
+    collapseAnimator?.stopAnimation(true)
+    collapseAnimator = nil
+  }
+
+  private func applyCollapseState(progress: CGFloat, topOffset: CGFloat, animated: Bool) {
+    let p = min(max(0, progress), 1)
+    let targetTransform = collapseTransform(for: p, topOffset: topOffset)
+    let targetAlpha = collapseAlpha(for: p)
+    let targetBlur = collapseBlurRadius(for: p)
+    let container = barContainerView
+    container.isHidden = false
+    container.isUserInteractionEnabled = p < 0.5
+    tabBar.isUserInteractionEnabled = p < 0.5
+    stopCollapseAnimator()
+
+    setBlurRadius(targetBlur, animated: animated)
+    if animated {
+      let timing = UISpringTimingParameters(dampingRatio: 0.90)
+      let animator = UIViewPropertyAnimator(duration: 0.30, timingParameters: timing)
+      animator.addAnimations { [weak self] in
+        guard let self else { return }
+        self.barContainerView.transform = targetTransform
+        self.barContainerView.alpha = targetAlpha
+      }
+      animator.addCompletion { [weak self] _ in
+        self?.collapseAnimator = nil
+      }
+      collapseAnimator = animator
+      animator.startAnimation()
+    } else {
+      container.transform = targetTransform
+      container.alpha = targetAlpha
+    }
+  }
+
+  func update(_ value: DuoTopTabBarState, topOffset: CGFloat, animated: Bool) {
+    let isVisible = value.visible && value.titles.count > 1 && !value.group.isEmpty
+    let accentChanged = appliedAccent != value.accentColor || appliedDark != value.dark
+    let wasVisible = isShown
+    let previousProgress = appliedCollapseProgress
+    let previousTopOffset = currentTopOffset
+    let previousGroup = activeGroup
+    state = value
+    currentTopOffset = topOffset
+
+    if accentChanged {
+      appliedAccent = value.accentColor
+      appliedDark = value.dark
+      applyAppearance(accent: value.accentColor)
+    }
+
+    let shouldAnimate = animated && !UIAccessibility.isReduceMotionEnabled
+
+    let container = barContainerView
+    if !isVisible {
+      isShown = false
+      appliedCollapseProgress = 0
+      activeGroup = nil
+      container.isUserInteractionEnabled = false
+      tabBar.isUserInteractionEnabled = false
+      stopCollapseAnimator()
+      setBlurRadius(0, animated: false)
+      if wasVisible && shouldAnimate {
+        UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState]) {
+          container.alpha = 0
+        } completion: { [weak self] _ in
+          guard let self, !self.isShown else { return }
+          self.barContainerView.isHidden = true
+          self.barContainerView.transform = .identity
+        }
+      } else {
+        container.alpha = 0
+        container.isHidden = true
+        container.transform = .identity
+      }
+      return
+    }
+
+    let nextWidth = targetBarWidth(for: value.titles)
+    let itemsChanged = appliedTitles != value.titles || previousGroup != value.group
+    let nextProgress = min(max(0, value.collapseProgress), 1)
+    let targetTransform = collapseTransform(for: nextProgress, topOffset: topOffset)
+    let targetAlpha = collapseAlpha(for: nextProgress)
+    let collapseChanged = abs(nextProgress - previousProgress) > 0.0005
+      || (nextProgress > 0.0005 && abs(topOffset - previousTopOffset) > 0.5)
+
+    isShown = true
+    appliedCollapseProgress = nextProgress
+    activeGroup = value.group
+    tabBar.accessibilityIdentifier = "piliplus.topTabBar.\(value.group)"
+
+    let selectClamped: ([UITabBarItem], Bool) -> Void = { items, animateSelection in
+      guard !items.isEmpty else { return }
+      let clamped = min(max(0, value.selected), items.count - 1)
+      guard self.tabBar.selectedItem !== items[clamped] else { return }
+      if animateSelection {
+        UIView.animate(
+          withDuration: 0.28,
+          delay: 0,
+          usingSpringWithDamping: 0.88,
+          initialSpringVelocity: 0.2,
+          options: [.beginFromCurrentState, .allowUserInteraction]
+        ) {
+          self.tabBar.selectedItem = items[clamped]
+          self.tabBar.layoutIfNeeded()
+        }
+      } else {
+        self.tabBar.selectedItem = items[clamped]
+      }
+    }
+
+    if !wasVisible {
+      stopCollapseAnimator()
+      setBlurRadius(collapseBlurRadius(for: nextProgress), animated: false)
+      UIView.performWithoutAnimation {
+        if itemsChanged || tabBar.items == nil {
+          appliedTitles = value.titles
+          let items = makeItems(for: value.titles)
+          tabBar.setItems(items, animated: false)
+          applyAppearance(accent: value.accentColor)
+          selectClamped(items, false)
+        } else if let items = tabBar.items {
+          selectClamped(items, false)
+        }
+        applyBarGeometry(width: nextWidth)
+        container.transform = targetTransform
+        container.isHidden = false
+        tabBar.layoutIfNeeded()
+      }
+      container.isUserInteractionEnabled = nextProgress < 0.5
+      tabBar.isUserInteractionEnabled = nextProgress < 0.5
+      if shouldAnimate && targetAlpha > 0.01 {
+        container.alpha = 0
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+          container.alpha = targetAlpha
+        }
+      } else {
+        container.alpha = targetAlpha
+      }
+      return
+    }
+
+    if itemsChanged {
+      stopCollapseAnimator()
+      setBlurRadius(collapseBlurRadius(for: nextProgress), animated: false)
+      let oldWidth = currentBarWidth > 0 ? currentBarWidth : container.bounds.width
+      let widthChanged = abs(oldWidth - nextWidth) > 1
+      appliedTitles = value.titles
+      let newItems = makeItems(for: value.titles)
+      container.isHidden = false
+      container.isUserInteractionEnabled = nextProgress < 0.5
+      tabBar.isUserInteractionEnabled = nextProgress < 0.5
+
+      if shouldAnimate && targetAlpha > 0.01 {
+        if widthChanged {
+          // Continuously widen or narrow the single native Liquid Glass capsule
+          // between Home and Dynamics while smoothly refreshing its items.
+          UIView.performWithoutAnimation {
+            tabBar.setItems(newItems, animated: false)
+            applyAppearance(accent: value.accentColor)
+            selectClamped(newItems, false)
+            tabBar.layoutIfNeeded()
+          }
+          UIView.animate(
+            withDuration: 0.34,
+            delay: 0,
+            usingSpringWithDamping: 0.88,
+            initialSpringVelocity: 0.15,
+            options: [.beginFromCurrentState, .allowUserInteraction]
+          ) {
+            self.applyBarGeometry(width: nextWidth)
+            container.transform = targetTransform
+            container.alpha = targetAlpha
+            self.tabBar.layoutIfNeeded()
+          }
+        } else {
+          // Same width: keep bounds fixed (avoid any jump) and only crossfade
+          // the inner options.
+          UIView.transition(
+            with: tabBar,
+            duration: 0.22,
+            options: [.transitionCrossDissolve, .beginFromCurrentState, .allowUserInteraction]
+          ) {
+            self.tabBar.setItems(newItems, animated: false)
+            self.applyAppearance(accent: value.accentColor)
+            selectClamped(newItems, false)
+            container.transform = targetTransform
+            container.alpha = targetAlpha
+            self.tabBar.layoutIfNeeded()
+          }
+        }
+      } else {
+        UIView.performWithoutAnimation {
+          tabBar.setItems(newItems, animated: false)
+          applyAppearance(accent: value.accentColor)
+          selectClamped(newItems, false)
+          applyBarGeometry(width: nextWidth)
+          container.transform = targetTransform
+          container.alpha = targetAlpha
+          tabBar.layoutIfNeeded()
+        }
+      }
+      return
+    }
+
+    if let items = tabBar.items {
+      selectClamped(items, shouldAnimate && nextProgress < 0.95)
+    }
+    if abs(currentBarWidth - nextWidth) > 0.5 || abs(container.center.x - bounds.midX) > 0.5 {
+      UIView.performWithoutAnimation {
+        applyBarGeometry(width: nextWidth)
+        tabBar.layoutIfNeeded()
+      }
+    }
+
+    if collapseChanged {
+      applyCollapseState(progress: nextProgress, topOffset: topOffset, animated: animated)
+    } else if nextProgress < 0.0005 && (container.isHidden || (collapseAnimator == nil && container.alpha < 0.99)) {
+      stopCollapseAnimator()
+      setBlurRadius(0, animated: false)
+      container.isHidden = false
+      container.isUserInteractionEnabled = true
+      tabBar.isUserInteractionEnabled = true
+      container.transform = .identity
+      container.alpha = 1
+    }
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard !appliedTitles.isEmpty, bounds.width > 1 else { return }
+    let nextWidth = targetBarWidth(for: appliedTitles)
+    applyBarGeometry(width: nextWidth)
+  }
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let container = barContainerView
+    guard isShown, appliedCollapseProgress < 0.5, !container.isHidden, container.alpha > 0.05 else { return nil }
+    let converted = convert(point, to: tabBar)
+    let insetX = max(0, Self.horizontalBarMargin / 2 - 4)
+    let activeRect = CGRect(
+      x: insetX,
+      y: -4,
+      width: max(0, tabBar.bounds.width - insetX * 2),
+      height: Self.platterHeight + 8
+    )
+    guard activeRect.contains(converted) else { return nil }
+    return tabBar.hitTest(converted, with: event)
   }
 }
 
@@ -1001,6 +1799,9 @@ final class NativePageNavigationController: UINavigationController {
   var onCommentAction: ((Int, @escaping () -> Void) -> Void)?
   var onCommentVisibilityChange: ((Int, Bool) -> Void)?
   var onVisibilityChange: ((Bool, Bool, Bool, Bool) -> Void)?
+  var onTopTabSelected: ((String, Int) -> Void)?
+  var onTopTabReselected: ((String, Int) -> Void)?
+  var onTopTabBarTopChange: ((CGFloat) -> Void)?
 
   private var canGoBack = false
   private var playerFullScreen = false
@@ -1030,14 +1831,27 @@ final class NativePageNavigationController: UINavigationController {
   private var placementAnimator: UIViewPropertyAnimator?
   private var placementTarget: CGPoint?
   private var fullscreenRequestedVisible = false
+  private var accentColor: UIColor = .tintColor
+  private var onAccentColor: UIColor = .white
+  private var isDarkAppearance = false
+  private let topTabBarHost = DuoTopTabBarHost(frame: CGRect(x: 0, y: 12, width: 300, height: 44))
+  private var topTabRequestedVisible = false
+  private var topTabCollapseProgress: CGFloat = 0
+  private var topTabGroup = ""
+  private var topTabTitles: [String] = []
+  private var topTabSelected = 0
+  private var topTabLeadingInset: CGFloat = 0
+  private var topTabTrailingInset: CGFloat = 0
   private var displayedDetailCommands: Bool?
   private var displayedGroupHeight: CGFloat = 0
-  private let outerVideoButtons = UIStackView()
+  private let outerVideoButtons = DuoPassthroughStackView()
   private let navigationAnchor = DuoNavigationAnchorView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
   private var outerButtonsVisible = false
   private var placementLink: CADisplayLink?
   private var lastPresentedAnchor: CGRect?
   private var lastVideoBottom: Double?
+  private var trailingCommandTop: CGFloat?
+  private var placedRailSide: DuoRailSide?
   private var itemCache: [String: (NSDictionary, Int, UIBarButtonItem)] = [:]
   private var navigationUpdateDepth = 0
   private var leadingSignature: [[ObjectIdentifier]] = []
@@ -1049,7 +1863,10 @@ final class NativePageNavigationController: UINavigationController {
   private var transitionHasFullscreen = false
   private var rootActionsOwner = 0
   private var rootActions: [[String: Any]] = []
-  private let glassCommands = DuoGlassHost(frame: CGRect(x: 0, y: 0, width: 44, height: 144))
+  private static let stableCommandHostHeight: CGFloat = 352
+  private let glassCommands = DuoGlassHost(frame: CGRect(x: 0, y: 0, width: 44, height: 352))
+  private lazy var glassCommandHeight = glassCommands.heightAnchor.constraint(equalToConstant: Self.stableCommandHostHeight)
+  private let publishDynamicButton = DuoGlassHost(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
   private var statsHost: DuoGlassHost?
   private var statsItem: UIBarButtonItem?
   private var statsOwner = 0
@@ -1070,7 +1887,6 @@ final class NativePageNavigationController: UINavigationController {
     updateBars()
   }
   private var cachedCommentItem: (Int, String, UIBarButtonItem)?
-  private var renderedOuterVideo = false
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -1094,6 +1910,20 @@ final class NativePageNavigationController: UINavigationController {
     flutterSurface.backgroundColor = .clear
     flutterSurface.accessibilityIdentifier = "piliplus.page.surface"
     view.addSubview(flutterSurface)
+    view.addSubview(topTabBarHost)
+    topTabBarHost.install()
+    topTabBarHost.isUserInteractionEnabled = false
+    topTabBarHost.onSelect = { [weak self] group, index in
+      guard let self, self.topTabGroup == group, !self.canGoBack, self.railTransition == nil,
+        !self.interactionBlocked else { return }
+      self.topTabSelected = index
+      self.onTopTabSelected?(group, index)
+    }
+    topTabBarHost.onReselect = { [weak self] group, index in
+      guard let self, self.topTabGroup == group, !self.canGoBack, self.railTransition == nil,
+        !self.interactionBlocked else { return }
+      self.onTopTabReselected?(group, index)
+    }
     outerVideoButtons.isHidden = true
     outerVideoButtons.alpha = 1
     outerVideoButtons.axis = .vertical
@@ -1103,6 +1933,10 @@ final class NativePageNavigationController: UINavigationController {
     // slot must not cancel/restart the shared group's return animation.
     outerVideoButtons.layer.anchorPoint = CGPoint(x: 0.5, y: 0)
     view.addSubview(outerVideoButtons)
+    view.addSubview(publishDynamicButton)
+    publishDynamicButton.install(inWindowRail: true)
+    publishDynamicButton.isUserInteractionEnabled = false
+    publishDynamicButton.model.onAction = { [weak self] id in self?.requestRootTool(id) }
     navigationAnchor.accessibilityIdentifier = "piliplus.navigation.anchor"
     navigationAnchor.alpha = 0
     navigationAnchor.isUserInteractionEnabled = false
@@ -1116,6 +1950,125 @@ final class NativePageNavigationController: UINavigationController {
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     updateBars()
+  }
+
+  func setAppearanceDark(_ dark: Bool) {
+    guard isDarkAppearance != dark else { return }
+    isDarkAppearance = dark
+    if isViewLoaded { updateTopTabBar(animated: false) }
+  }
+
+  func setAccentAppearance(accent: UIColor, onAccent: UIColor, dark: Bool) {
+    accentColor = accent
+    onAccentColor = onAccent
+    isDarkAppearance = dark
+    view.tintColor = accent
+    navigationBar.tintColor = accent
+    toolbar.tintColor = accent
+    if let cached = cachedCommentItem, let host = cached.2.customView as? DuoGlassHost {
+      var state = host.model.state
+      if !state.commands.isEmpty {
+        state.commands[0].tintColor = accent
+        state.commands[0].color = onAccent
+        host.model.update(state, animated: false)
+      }
+    }
+    if publishDynamicButton.model.state.visible, !publishDynamicButton.model.state.commands.isEmpty {
+      var state = publishDynamicButton.model.state
+      state.commands[0].tintColor = accent
+      state.commands[0].color = onAccent
+      publishDynamicButton.model.update(state, animated: false)
+    }
+    if isViewLoaded {
+      updateTopTabBar(animated: false)
+      updateBars()
+    }
+  }
+
+  func setTopTabBar(visible: Bool, group: String, titles: [String], selected: Int,
+    leadingInset: CGFloat, trailingInset: CGFloat) {
+    if !visible || group != topTabGroup {
+      topTabCollapseProgress = 0
+    }
+    topTabRequestedVisible = visible
+    topTabGroup = group
+    topTabTitles = titles
+    topTabSelected = titles.isEmpty ? 0 : min(max(0, selected), titles.count - 1)
+    topTabLeadingInset = leadingInset
+    topTabTrailingInset = trailingInset
+    if isViewLoaded { updateTopTabBar(animated: view.window != nil) }
+  }
+
+  func setTopTabSelected(group: String, selected: Int) {
+    guard topTabGroup == group, !topTabTitles.isEmpty else { return }
+    let clamped = min(max(0, selected), topTabTitles.count - 1)
+    guard clamped != topTabSelected else { return }
+    topTabSelected = clamped
+    if isViewLoaded { updateTopTabBar(animated: view.window != nil) }
+  }
+
+  func setTopTabBarCollapseProgress(_ progress: CGFloat, animated: Bool) {
+    let clamped = min(max(0, progress), 1)
+    guard abs(clamped - topTabCollapseProgress) > 0.0005 else { return }
+    topTabCollapseProgress = clamped
+    if isViewLoaded { updateTopTabBar(animated: animated && view.window != nil) }
+  }
+
+  private func resolvedTopTabBarY() -> CGFloat {
+    let screenBounds = view.window?.windowScene?.screen.bounds ?? view.bounds
+    let isInnerDisplay = min(screenBounds.width, screenBounds.height) >= 600
+    guard !isInnerDisplay else { return 12 }
+    #if compiler(>=6.4)
+      if #available(iOS 27.1, *) {
+        if let camera = view.reservedRegions(kind: .occlusion).first(where: {
+          let r = $0.frame
+          return r.minY >= 8 && r.maxY <= 100 && r.height >= 16 && r.height <= 64 && r.width <= 120
+        }) {
+          return max(12, round(camera.frame.midY - DuoTopTabBarHost.platterHeight / 2))
+        }
+      }
+    #endif
+    return 28
+  }
+
+  private func updateTopTabBar(animated: Bool) {
+    guard isViewLoaded else { return }
+    let fullScreen = playerFullScreen || (videoChrome?["fullScreen"] as? Bool ?? false)
+    let shows = hasVerticalBar && !interactionBlocked && !fullScreen
+      && !canGoBack && railTransition == nil
+      && topTabRequestedVisible && topTabTitles.count > 1
+    let bounds = view.bounds
+    let side = DuoRailSide.resolve(in: view) ?? .right
+    let hostInsets = topViewController?.view.safeAreaInsets ?? .zero
+    let rail = max(72, side == .left ? max(view.safeAreaInsets.left, hostInsets.left)
+      : max(view.safeAreaInsets.right, hostInsets.right))
+    let leftEdge = (side == .left ? rail : 12) + topTabLeadingInset
+    let rightEdge = bounds.width - (side == .right ? rail : 12) - topTabTrailingInset
+    let width = max(0, rightEdge - leftEdge)
+    let topY = resolvedTopTabBarY()
+    onTopTabBarTopChange?(topY)
+    let targetFrame = CGRect(x: leftEdge, y: topY, width: width, height: topTabBarHost.preferredBarHeight)
+    if topTabBarHost.frame != targetFrame {
+      UIView.performWithoutAnimation {
+        topTabBarHost.frame = targetFrame
+      }
+    }
+    let effectiveProgress: CGFloat = shows ? topTabCollapseProgress : 0
+    let interactive = shows && effectiveProgress < 0.5
+    topTabBarHost.isUserInteractionEnabled = interactive
+    topTabBarHost.accessibilityElementsHidden = !interactive
+    let state = DuoTopTabBarState(
+      visible: shows,
+      collapseProgress: effectiveProgress,
+      group: topTabGroup,
+      titles: topTabTitles,
+      selected: topTabSelected,
+      accentColor: accentColor,
+      dark: isDarkAppearance)
+    topTabBarHost.update(state, topOffset: topY, animated: animated && view.window != nil && !fullScreen)
+    if shows {
+      view.insertSubview(topTabBarHost, belowSubview: outerVideoButtons)
+    }
   }
 
   func setKeyboardVisible(_ visible: Bool) {
@@ -1162,7 +2115,7 @@ final class NativePageNavigationController: UINavigationController {
     actionsOwner = owner
     if homeTools {
       rootActionsOwner = owner
-      rootActions = items.filter { ["search", "notifications"].contains($0["id"] as? String ?? "") }
+      rootActions = items.filter { $0["hidden"] as? Bool != true }
     }
     pageActions = items
     videoChrome = video
@@ -1170,14 +2123,7 @@ final class NativePageNavigationController: UINavigationController {
     updateBars()
   }
 
-  private var hasVerticalBar: Bool {
-    #if compiler(>=6.4)
-      if #available(iOS 27.1, *) {
-        return traitCollection.verticalBarEdge != .unspecified
-      }
-    #endif
-    return false
-  }
+  private var hasVerticalBar: Bool { DuoRailSide.resolve(in: view) != nil }
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
@@ -1229,6 +2175,7 @@ final class NativePageNavigationController: UINavigationController {
     updatingBars = true
     defer { updatingBars = false }
     updateFlutterSurface()
+    updateTopTabBar(animated: !interactionBlocked && view.window != nil && !playerFullScreen)
     toolbar.isUserInteractionEnabled = railTransition == nil && !interactionBlocked
     if freezesReturnCommands {
       // Hold the complete rail while the finger controls the page, or while
@@ -1243,21 +2190,25 @@ final class NativePageNavigationController: UINavigationController {
     // Root tools cannot masquerade as detail-page actions during a route change.
     let pageAllowed = canGoBack && !homeToolsRequested && !returningToRoot
     let visible = hasVerticalBar && !interactionBlocked && !playerFullScreen && !(videoChrome?["fullScreen"] as? Bool ?? false)
-    let screenSize = view.window?.windowScene?.screen.bounds.size ?? .zero
-    let innerDisplay = (content as? NativeTabBarController)?.isInnerDisplay
-      ?? (min(screenSize.width, screenSize.height) >= 600)
-    let outerVideo = managesVideo && !innerDisplay
-    let showsBack = visible && canGoBack && (!outerVideo || videoChrome?["frame"] != nil)
+    // A half-window on the inner display needs the same frame readiness and
+    // overlap policy as the outer display. Do not key this off UIScreen size.
+    let showsBack = visible && canGoBack && (!managesVideo || videoChrome?["frame"] != nil)
     let showsComment = visible && commentRequested && commentOwner != 0 && !returningToRoot
+    let topIndependentActions = homeToolsRequested ? [] : pageActions.filter {
+      ($0["placement"] as? String) == "topIndependent" && ($0["hidden"] as? Bool) != true
+    }
     let toolbarActions = homeToolsRequested ? [] : pageActions.filter {
       !["home", "fullscreen"].contains($0["id"] as? String ?? "")
+        && ($0["placement"] as? String) != "topIndependent"
     }
     let home = pageActions.first { ($0["id"] as? String) == "home" }
     let fullscreen = pageActions.first { ($0["id"] as? String) == "fullscreen" }
     let hasToolbarCommands = visible && pageAllowed && !toolbarActions.isEmpty
-    let showsActions = visible && pageAllowed && toolbarActions.contains { $0["hidden"] as? Bool != true }
+    let showsTopExtras = visible && pageAllowed && !topIndependentActions.isEmpty
+    let showsToolbarActions = visible && pageAllowed && toolbarActions.contains { $0["hidden"] as? Bool != true }
+    let showsActions = showsTopExtras || showsToolbarActions
     let showsHome = visible && isHomeTools
-    let showsToolbar = showsActions || showsComment
+    let showsToolbar = showsToolbarActions || showsComment
     let animate = !interactionBlocked && view.window != nil && !UIAccessibility.isReduceMotionEnabled
       && (needsItemsUpdate || actionsOwner != renderedOwner || visible != barsVisible
         || showsHome != homeToolsVisible || showsActions != actionsVisible
@@ -1301,7 +2252,6 @@ final class NativePageNavigationController: UINavigationController {
     actionsVisible = showsActions
     videoNavigationEnabled = managesVideo
     homeToolsVisible = showsHome
-    renderedOuterVideo = outerVideo
     let navigationVisible = visible
     if isNavigationBarHidden == navigationVisible {
       setNavigationBarHidden(!navigationVisible, animated: false)
@@ -1310,6 +2260,7 @@ final class NativePageNavigationController: UINavigationController {
       setToolbarHidden(!showsToolbar, animated: animate)
     }
     updateOuterVideoButtons(visible: visible && (showsHome || showsBack || railTransition != nil))
+    if !showsHome || railTransition != nil { hidePublishDynamic() }
     if showsComment != commentVisible || renderedCommentOwner != commentOwner {
       commentVisible = showsComment
       renderedCommentOwner = commentOwner
@@ -1416,21 +2367,25 @@ final class NativePageNavigationController: UINavigationController {
     // The display-link anchor observer must obey the same return hold as the
     // page/toolbar updates; otherwise it can move the group during a swipe.
     if freezesReturnCommands { return }
-    if enteringPage && renderedOuterVideo && videoChrome?["frame"] == nil { return }
+    if enteringPage && videoNavigationEnabled && videoChrome?["frame"] == nil { return }
     guard visible, navigationAnchor.window == view.window, navigationAnchor.window != nil,
       !navigationAnchor.bounds.isEmpty else { setOuterButtonsVisible(false); return }
     let bounds = view.bounds
-    let rail = max(72, max(view.safeAreaInsets.right, topViewController?.view.safeAreaInsets.right ?? 0))
-    let anchorFrame = presentedAnchor ?? navigationAnchor.convert(navigationAnchor.bounds, to: view)
+    let side = DuoRailSide.resolve(in: view) ?? .right
+    let sideChanged = placedRailSide != nil && placedRailSide != side
+    placedRailSide = side
+    let hostInsets = topViewController?.view.safeAreaInsets ?? .zero
+    let rail = max(72, side == .left ? max(view.safeAreaInsets.left, hostInsets.left)
+      : max(view.safeAreaInsets.right, hostInsets.right))
+    var anchorFrame = presentedAnchor ?? navigationAnchor.convert(navigationAnchor.bounds, to: view)
+    if side == .right { trailingCommandTop = anchorFrame.minY }
+    anchorFrame.origin.y = DuoRailPlacement.commandTop(side: side, anchorTop: anchorFrame.minY,
+      trailingReference: trailingCommandTop)
     let secondary = commandSecondary
-    var dockY = anchorFrame.minY
-    var videoBottom: Double?
-    if renderedOuterVideo, let frame = videoChrome?["frame"] as? [String: Double],
-      let bottom = frame["bottom"], let right = frame["right"], bottom.isFinite, right.isFinite,
-      frame["aspect"].map({ abs($0 - bounds.width / max(1, bounds.height)) <= 0.03 }) ?? true {
-      videoBottom = bottom
-      if right * bounds.width > bounds.width - rail { dockY = max(dockY, bottom * bounds.height + 8) }
-    }
+    let videoFrame = videoChrome?["frame"] as? [String: Double]
+    var dockY = DuoRailPlacement.videoDockTop(bounds: bounds, side: side, railWidth: rail,
+      anchorTop: anchorFrame.minY, frame: videoFrame, enabled: videoNavigationEnabled)
+    let videoBottom = videoFrame?["bottom"]
     if let transition = railTransition {
       if transitionViewport != bounds.size {
         transitionViewport = bounds.size
@@ -1451,7 +2406,18 @@ final class NativePageNavigationController: UINavigationController {
     // existing committed/held/cancelled return policy remains unchanged.
     let detailCommands = enteringPage || secondary >= 0.7
     updateCommandRoles(detail: detailCommands, backOnly: detailCommands && pageBackOnly)
-    let rootHeight: CGFloat = rootActions.contains { $0["id"] as? String == "notifications" } ? 88 : 44
+    let tabsTop = rootTabBarTop(in: bounds, side: side)
+    let publishY = tabsTop - 52
+    let publish = rootActions.first { $0["id"] as? String == "publishDynamic" }
+    let standalonePublish = publish != nil && publishY >= anchorFrame.minY + 52
+    let rootTools = rootActions.filter { !standalonePublish || $0["id"] as? String != "publishDynamic" }.map(glassAction)
+    let commandBottom = standalonePublish ? publishY : tabsTop
+    let slots = max(1, Int((commandBottom - anchorFrame.minY - 8) / 44))
+    let overflow = rootTools.count > slots ? Array(rootTools.dropFirst(slots - 1)) : []
+    let rootCommands = overflow.isEmpty ? rootTools : Array(rootTools.prefix(slots - 1)) + [
+      DuoGlassAction(id: "railMore", symbol: "ellipsis", title: "更多")
+    ]
+    let rootHeight = CGFloat(rootCommands.count) * 44
     let height: CGFloat = detailCommands ? (displayedBackOnly ? 44 : 88) : rootHeight
     displayedGroupHeight = height
     glassCommands.isUserInteractionEnabled = railTransition == nil
@@ -1459,10 +2425,11 @@ final class NativePageNavigationController: UINavigationController {
     let hasFullscreen = returningToRoot ? false : (railTransition == nil || railTransition?.returning == true
       ? pageActions.contains { $0["id"] as? String == "fullscreen" } : transitionHasFullscreen)
     fullscreenRequestedVisible = hasFullscreen && detailCommands
-    publishCommandGlass(detail: detailCommands, backOnly: displayedBackOnly)
-    // Fixed host bounds leave room for outgoing glass to dematerialize. The
-    // renderer owns visible geometry, so removing a row never clips an exit.
-    let totalHeight: CGFloat = 144
+    publishCommandGlass(detail: detailCommands, backOnly: displayedBackOnly,
+      rootCommands: rootCommands, overflow: overflow)
+    // Fixed host bounds leave room for outgoing glass to dematerialize and
+    // prevent resizing SwiftUI's glass surface when switching to/from Mine.
+    let totalHeight = max(Self.stableCommandHostHeight, rootHeight)
     let followsFinger = railTransition?.interactive ?? false
     // Only placement waits for the route to settle. Native glass, symbols and
     // independent controls retain their existing transition timing.
@@ -1471,21 +2438,51 @@ final class NativePageNavigationController: UINavigationController {
     else if returningToRoot { destinationY = anchorFrame.minY }
     else if railTransition != nil, !followsFinger { destinationY = dockY }
     else { destinationY = y }
-    let x = bounds.width - max(48, rail / 2) - 22
+    let centerX = DuoRailPlacement.centerX(bounds: bounds, side: side, railWidth: rail, anchor: anchorFrame)
     if outerVideoButtons.bounds.size != CGSize(width: 44, height: totalHeight) {
       UIView.performWithoutAnimation {
+        self.glassCommandHeight.constant = totalHeight
         self.outerVideoButtons.bounds.size = CGSize(width: 44, height: totalHeight)
         self.outerVideoButtons.layoutIfNeeded()
       }
     }
     let placementY = railTransition != nil ? destinationY : max(anchorFrame.minY, destinationY)
-    placeCommandGroup(at: CGPoint(x: x + 22, y: placementY),
-      immediately: !outerButtonsVisible || railTransition != nil
+    placeCommandGroup(at: CGPoint(x: centerX, y: placementY),
+      immediately: sideChanged || !outerButtonsVisible || railTransition != nil
         || (presentedAnchor != nil && placementAnimator == nil) || UIAccessibility.isReduceMotionEnabled)
     lastVideoBottom = videoBottom
 
     setOuterButtonsVisible(true)
     view.bringSubviewToFront(outerVideoButtons)
+    if !detailCommands, railTransition == nil, standalonePublish, let publish {
+      UIView.performWithoutAnimation {
+        publishDynamicButton.center = CGPoint(x: centerX, y: publishY + 22)
+      }
+      publishDynamicButton.isUserInteractionEnabled = true
+      publishDynamicButton.model.update(
+        DuoGlassState(commands: [glassAction(publish)], visible: true, standalone: true), animated: true)
+      view.bringSubviewToFront(publishDynamicButton)
+    } else {
+      hidePublishDynamic()
+    }
+  }
+
+  private func rootTabBarTop(in bounds: CGRect, side: DuoRailSide) -> CGFloat {
+    guard let tabs = viewControllers.first as? UITabBarController else { return bounds.maxY }
+    let bar = tabs.tabBar.convert(tabs.tabBar.bounds, to: view)
+    let atRail = side == .left ? bar.midX < bounds.minX + 84 : bar.midX > bounds.maxX - 84
+    if atRail && bar.width > 0 && bar.width <= 84 && bar.minY > bounds.midY { return bar.minY }
+    // UIKit can render the vertical tabs outside the UITabBar's own frame.
+    let count = tabs.tabBar.items?.count ?? 0
+    let bottom = view.window?.safeAreaInsets.bottom ?? view.safeAreaInsets.bottom
+    return bounds.maxY - bottom - CGFloat(count) * 50 - 4
+  }
+
+  private func hidePublishDynamic() {
+    publishDynamicButton.isUserInteractionEnabled = false
+    var state = publishDynamicButton.model.state
+    state.visible = false
+    publishDynamicButton.model.update(state, animated: view.window != nil && !playerFullScreen)
   }
 
   func setRailTransition(_ state: DuoRailTransition) {
@@ -1513,13 +2510,13 @@ final class NativePageNavigationController: UINavigationController {
   private func prepareSharedNavigationGroup() {
     glassCommands.accessibilityIdentifier = "piliplus.navigation.group"
     glassCommands.widthAnchor.constraint(equalToConstant: 44).isActive = true
-    glassCommands.heightAnchor.constraint(equalToConstant: 144).isActive = true
-    glassCommands.install()
+    glassCommandHeight.isActive = true
     outerVideoButtons.addArrangedSubview(glassCommands)
+    glassCommands.install(inWindowRail: true)
     glassCommands.model.onAction = { [weak self] id in
       guard let self else { return }
       if id == "back" { self.requestBack() }
-      else if ["home", "fullscreen"].contains(id) { self.requestNavigationCommand(id) }
+      else if self.canGoBack { self.requestNavigationCommand(id) }
       else { self.requestRootTool(id) }
     }
   }
@@ -1529,28 +2526,34 @@ final class NativePageNavigationController: UINavigationController {
     displayedBackOnly = backOnly
   }
 
-  private func publishCommandGlass(detail: Bool, backOnly: Bool) {
-    let notifications = rootActions.first { $0["id"] as? String == "notifications" }
+  private func publishCommandGlass(detail: Bool, backOnly: Bool,
+    rootCommands: [DuoGlassAction], overflow: [DuoGlassAction]) {
     let home = pageActions.first { $0["id"] as? String == "home" }
     let fullscreen = pageActions.first { $0["id"] as? String == "fullscreen" }
     var commands: [DuoGlassAction]
+    let topExtras: [DuoGlassAction]
     if detail {
       commands = [DuoGlassAction(id: "back", symbol: "chevron.backward", title: "返回")]
       if !backOnly {
         commands.append(DuoGlassAction(id: "home", symbol: "house", title: "返回主页",
           enabled: home?["enabled"] as? Bool ?? true))
       }
-    } else {
-      commands = [DuoGlassAction(id: "search", symbol: "magnifyingglass", title: "搜索")]
-      if notifications != nil {
-        commands.append(DuoGlassAction(id: "notifications", symbol: "envelope", title: "私信",
-          enabled: notifications?["enabled"] as? Bool ?? true, badge: notifications?["badge"] as? String))
+      if !returningToRoot && !homeToolsRequested {
+        topExtras = pageActions
+          .filter { ($0["placement"] as? String) == "topIndependent" && ($0["hidden"] as? Bool) != true }
+          .map(glassAction)
+      } else {
+        topExtras = []
       }
+    } else {
+      commands = rootCommands
+      topExtras = []
     }
     let value = DuoGlassState(commands: commands,
       fullscreen: fullscreenRequestedVisible ? DuoGlassAction(id: "fullscreen", symbol: "arrow.up.left.and.arrow.down.right",
         title: "全屏", enabled: fullscreen?["enabled"] as? Bool ?? true) : nil,
-      visible: true, enabled: railTransition == nil)
+      topExtras: topExtras,
+      overflow: detail ? [] : overflow, visible: true, enabled: railTransition == nil)
     glassCommands.model.update(value, animated: outerButtonsVisible && view.window != nil)
   }
 
@@ -1559,13 +2562,26 @@ final class NativePageNavigationController: UINavigationController {
   }
 
   private func requestRootTool(_ id: String) {
-    guard barsVisible, !canGoBack, railTransition == nil, !interactionBlocked else { return }
+    guard barsVisible, homeToolsRequested, !canGoBack, railTransition == nil, !interactionBlocked,
+      rootActions.contains(where: { $0["id"] as? String == id && $0["enabled"] as? Bool != false }) else { return }
     onPageAction?(rootActionsOwner, id, {})
+  }
+
+  private func pageActionsAllows(_ id: String) -> Bool {
+    pageActions.contains { descriptor in
+      guard descriptor["hidden"] as? Bool != true,
+        descriptor["enabled"] as? Bool ?? true else { return false }
+      if descriptor["id"] as? String == id { return true }
+      if let menu = descriptor["menu"] as? [[String: Any]] {
+        return menu.contains { $0["id"] as? String == id && ($0["enabled"] as? Bool ?? true) }
+      }
+      return false
+    }
   }
 
   private func requestNavigationCommand(_ id: String) {
     guard barsVisible, canGoBack, railTransition == nil, !interactionBlocked else { return }
-    if pageActions.contains(where: { $0["id"] as? String == id && ($0["enabled"] as? Bool ?? true) }) {
+    if pageActionsAllows(id) {
       let key = "\(actionsOwner):\(id)"
       guard pendingActions.insert(key).inserted else { return }
       onPageAction?(actionsOwner, id) { [weak self] in self?.pendingActions.remove(key) }
@@ -1663,13 +2679,30 @@ final class NativePageNavigationController: UINavigationController {
     case "reply": symbol = "arrowshape.turn.up.left.fill"
     case "compose": symbol = "square.and.pencil"
     case "scrollToTop": symbol = "arrow.up.to.line"
+    case "splitRatio": symbol = "rectangle.split.2x1"
+    case "more": symbol = "ellipsis"
     default: symbol = "ellipsis"
     }
+    let menuItems: [DuoGlassMenuItem] = (descriptor["menu"] as? [[String: Any]] ?? []).compactMap { entry in
+      guard let itemId = entry["id"] as? String, let itemTitle = entry["title"] as? String else { return nil }
+      return DuoGlassMenuItem(
+        id: itemId,
+        title: itemTitle,
+        symbol: entry["symbol"] as? String,
+        destructive: entry["destructive"] as? Bool ?? false,
+        enabled: entry["enabled"] as? Bool ?? true)
+    }
+    let prominent = id == "compose" || id == "publishDynamic"
+    let foreground: UIColor = prominent
+      ? onAccentColor
+      : (selected ? (descriptor["selectedColor"] as? Int).map(Self.color(argb:)) ?? accentColor : .label)
     return DuoGlassAction(id: id, symbol: descriptor["symbol"] as? String ?? symbol,
       title: descriptor["title"] as? String ?? "", count: descriptor["count"] as? String,
       enabled: descriptor["enabled"] as? Bool ?? true, selected: selected,
-      color: selected ? (descriptor["selectedColor"] as? Int).map(Self.color(argb:)) ?? .tintColor : .label,
-      badge: descriptor["badge"] as? String)
+      color: foreground,
+      tintColor: prominent ? accentColor : nil,
+      badge: descriptor["badge"] as? String,
+      menu: menuItems)
   }
 
   private func actionHandler(id: String, owner: Int) -> UIActionHandler {

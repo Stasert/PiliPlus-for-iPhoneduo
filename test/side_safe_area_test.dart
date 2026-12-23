@@ -15,7 +15,7 @@ void main() {
               viewPadding: EdgeInsets.only(top: 24, right: right, bottom: 20),
             ),
             child: SideSafeArea(
-              child: ViewSafeArea(
+              child: ViewSafeArea.horizontal(
                 child: Builder(
                   builder: (context) {
                     remainingPadding = MediaQuery.paddingOf(context);

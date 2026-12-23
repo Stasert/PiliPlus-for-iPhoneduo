@@ -33,30 +33,21 @@ class SearchArticleItem extends StatelessWidget {
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            Style.safeSpace,
+            railLeadingSpace(context, Style.safeSpace),
             5,
             railTrailingSpace(context, Style.safeSpace),
             5,
           ),
           child: Row(
+            spacing: 10,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               if (item.imageUrls?.isNotEmpty == true)
-                AspectRatio(
-                  aspectRatio: Style.aspectRatio,
-                  child: LayoutBuilder(
-                    builder: (context, boxConstraints) {
-                      double maxWidth = boxConstraints.maxWidth;
-                      double maxHeight = boxConstraints.maxHeight;
-                      return NetworkImgLayer(
-                        width: maxWidth,
-                        height: maxHeight,
+                NetworkImgLayer(
+                  width: 160,
+                  height: 100,
                         src: item.imageUrls?.firstOrNull,
-                      );
-                    },
                   ),
-                ),
-              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

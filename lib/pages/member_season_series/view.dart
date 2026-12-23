@@ -1,8 +1,8 @@
-import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/member/contribute_type.dart';
 import 'package:PiliPlus/models_new/space/space_season_series/season.dart'
@@ -11,11 +11,16 @@ import 'package:PiliPlus/pages/member_season_series/controller.dart';
 import 'package:PiliPlus/pages/member_season_series/widget/season_series_card.dart';
 import 'package:PiliPlus/pages/member_video/view.dart';
 import 'package:PiliPlus/utils/grid.dart';
+import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class SeasonSeriesPage extends StatefulWidget {
-  const SeasonSeriesPage({super.key, required this.mid, this.heroTag});
+  const SeasonSeriesPage({
+    super.key,
+    required this.mid,
+    this.heroTag,
+  });
 
   final int mid;
   final String? heroTag;
@@ -46,11 +51,10 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
     return CustomScrollView(
       physics: platformAlwaysClampingPhysics,
       slivers: [
-        SliverPadding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
+        ViewSliverSafeArea.bottom(
+          sliver: Obx(
+            () => _buildBody(_controller.loadingState.value),
           ),
-          sliver: Obx(() => _buildBody(_controller.loadingState.value)),
         ),
       ],
     );
@@ -78,11 +82,8 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
                       Get.toSafe(
                         () => Builder(
                           builder: (context) => SimpleScaffold(
-                            appBar: AppBar(
-                              automaticallyImplyLeading: true,
-                              title: Text(item.meta!.name!),
-                            ),
-                            body: ViewSafeArea(
+                            appBar: AppBar(title: Text(item.meta!.name!)),
+                            body: ViewSafeArea.horizontal(
                               child: MemberVideo(
                                 type: isSeason
                                     ? ContributeType.season

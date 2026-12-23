@@ -37,10 +37,9 @@ Widget liveRcmdPanel(
         Stack(
           clipBehavior: Clip.none,
           children: [
-            LayoutBuilder(
-              builder: (context, constraints) => NetworkImgLayer(
-                width: constraints.maxWidth,
-                height: constraints.maxWidth / Style.aspectRatio,
+            AspectRatio(
+              aspectRatio: Style.aspectRatio,
+              child: NetworkImgLayer.adaptive(
                 src: liveRcmd.cover,
                 quality: 40,
               ),

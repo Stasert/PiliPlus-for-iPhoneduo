@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -8,20 +10,112 @@ import 'package:PiliPlus/pages/live_follow/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart'
+    show FloatingTopBarInset;
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/rendering.dart' show RenderSliver, SliverGeometry;
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// Top spacing for the vertical side UP list: tracks the top position of the
+/// first dynamic card (`fullTopInset - feedPixels`) clamped to `[baseTopInset,
+/// fullTopInset]`.
+double resolveSideUpPanelTopInset({
+  required double fullTopInset,
+  required double feedPixels,
+  double baseTopInset = 0.0,
+}) {
+  if (fullTopInset <= baseTopInset) return baseTopInset;
+  final span = fullTopInset - baseTopInset;
+  final scrolled = feedPixels.isFinite ? feedPixels.clamp(0.0, span) : 0.0;
+  return fullTopInset - scrolled;
+}
+
+/// Leading vertical spacing sliver that moves content 1:1 when the scrollable
+/// is at the top (`scrollOffset <= 0.5`), and applies a same-frame
+/// [SliverGeometry.scrollOffsetCorrection] when the scrollable is scrolled away
+/// from the top so visible rows never shift as [extent] changes.
+class AnchoredTopInsetSliver extends LeafRenderObjectWidget {
+  const AnchoredTopInsetSliver({super.key, required this.extent});
+
+  final double extent;
+
+  @override
+  RenderSliver createRenderObject(BuildContext context) =>
+      _RenderAnchoredTopInsetSliver(extent: extent);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant RenderSliver renderObject,
+  ) {
+    (renderObject as _RenderAnchoredTopInsetSliver).extent = extent;
+  }
+}
+
+class _RenderAnchoredTopInsetSliver extends RenderSliver {
+  _RenderAnchoredTopInsetSliver({required double extent})
+    : _extent = max(0.0, extent);
+
+  static const double _atTopTolerance = 0.5;
+
+  double _extent;
+  double? _previousExtent;
+
+  set extent(double value) {
+    final next = max(0.0, value);
+    if ((next - _extent).abs() <= 0.0001) return;
+    _extent = next;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final prev = _previousExtent;
+    _previousExtent = _extent;
+
+    if (prev != null && constraints.scrollOffset > _atTopTolerance) {
+      final delta = _extent - prev;
+      final correction = max(-constraints.scrollOffset, delta);
+      if (correction.abs() > 0.0001) {
+        geometry = SliverGeometry(scrollOffsetCorrection: correction);
+        return;
+      }
+    }
+
+    final paintedExtent = calculatePaintOffset(
+      constraints,
+      from: 0.0,
+      to: _extent,
+    );
+    final cacheExtent = calculateCacheOffset(
+      constraints,
+      from: 0.0,
+      to: _extent,
+    );
+    geometry = SliverGeometry(
+      scrollExtent: _extent,
+      paintExtent: paintedExtent,
+      cacheExtent: cacheExtent,
+      maxPaintExtent: _extent,
+      hitTestExtent: paintedExtent,
+    );
+  }
+}
 
 class UpPanel extends StatefulWidget {
   const UpPanel({
     super.key,
     required this.upData,
     required this.dynamicsController,
+    this.feedPixelsListenable,
   });
 
   final FollowUpModel upData;
   final DynamicsController dynamicsController;
+  final ValueListenable<double>? feedPixelsListenable;
 
   @override
   State<UpPanel> createState() => _UpPanelState();
@@ -39,11 +133,27 @@ class _UpPanelState extends State<UpPanel> {
     final upData = widget.upData;
     final upList = upData.upList;
     final liveList = upData.liveUsers?.items;
+    final fullTopInset = isTop ? 0.0 : FloatingTopBarInset.of(context);
+    final baseTopInset = isTop ? 0.0 : MediaQuery.viewPaddingOf(context).top;
+    final feedPixels = widget.feedPixelsListenable;
     return CustomScrollView(
       scrollDirection: isTop ? .horizontal : .vertical,
       physics: const AlwaysScrollableScrollPhysics(),
       controller: controller.scrollController,
       slivers: [
+        if (fullTopInset > 0)
+          feedPixels == null
+              ? AnchoredTopInsetSliver(extent: fullTopInset)
+              : ValueListenableBuilder<double>(
+                  valueListenable: feedPixels,
+                  builder: (_, pixels, _) => AnchoredTopInsetSliver(
+                    extent: resolveSideUpPanelTopInset(
+                      fullTopInset: fullTopInset,
+                      baseTopInset: baseTopInset,
+                      feedPixels: pixels,
+                    ),
+                  ),
+                ),
         SliverToBoxAdapter(
           child: InkWell(
             onTap: () => setState(() {

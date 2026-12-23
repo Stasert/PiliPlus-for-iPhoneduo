@@ -25,27 +25,22 @@ class SeasonSeriesCard extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            Style.safeSpace,
+            railLeadingSpace(context, Style.safeSpace),
             5,
             railTrailingSpace(context, Style.safeSpace),
             5,
           ),
           child: Row(
+            spacing: 10,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AspectRatio(
-                aspectRatio: Style.aspectRatio,
-                child: LayoutBuilder(
-                  builder: (BuildContext context, BoxConstraints boxConstraints) {
-                    final double maxWidth = boxConstraints.maxWidth;
-                    final double maxHeight = boxConstraints.maxHeight;
-                    return Stack(
+              Stack(
                       clipBehavior: Clip.none,
                       children: [
                         NetworkImgLayer(
+                    width: 160,
+                    height: 100,
                           src: item.meta!.cover,
-                          width: maxWidth,
-                          height: maxHeight,
                         ),
                         PBadge(
                           text:
@@ -54,11 +49,7 @@ class SeasonSeriesCard extends StatelessWidget {
                           right: 6.0,
                         ),
                       ],
-                    );
-                  },
                 ),
-              ),
-              const SizedBox(width: 10),
               content(context),
             ],
           ),

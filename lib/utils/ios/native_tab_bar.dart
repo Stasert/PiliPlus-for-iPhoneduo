@@ -15,7 +15,7 @@ import 'dart:io' show Platform;
 import 'dart:math' show max;
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// iOS 26+ iPhone 上用系统液态玻璃标签栏作为主导航（见 ios/Runner/SceneDelegate.swift）。
 ///
@@ -67,8 +67,11 @@ abstract final class IOSNativeTabBar {
   /// Sticky for this device session, so folding/temporary bar hiding cannot
   /// re-enable the incompatible Flutter sidebar preference.
   static final rightRailDevice = ValueNotifier(false);
+  static final railSide = ValueNotifier<RailSide?>(null);
   static final railContentMargin = ValueNotifier<double>(RailSpacing.clearance);
-  static StreamSubscription<Object?>? _railMarginSubscription;
+  static final hideTopBar = ValueNotifier<bool>(Pref.hideTopBar);
+  static StreamSubscription<Object?>? _hideTopBarSubscription;
+  static final nativeTopTabBarTop = ValueNotifier<double?>(null);
 
   static Future<void> setRailContentMargin(double value) async {
     final margin = RailSpacing.normalizeClearance(value);
@@ -163,27 +166,88 @@ abstract final class IOSNativeTabBar {
       safeTop ??
       MediaQuery.paddingOf(context).top;
 
+  /// Avoid letting the contents of a sheet or dialog apply the side insets
+  /// a second time. The keyboard inset belongs to the window and is kept.
+  static Widget removeSideInsets(BuildContext context, Widget child) {
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(
+        padding: media.padding.copyWith(left: 0, right: 0),
+        viewPadding: media.viewPadding.copyWith(left: 0, right: 0),
+      ),
+      child: child,
+    );
+  }
+
+  /// 视频页或全屏时去掉左右安全区，让底部弹出的评论/弹幕输入面板和页面一样铺满，
+  /// 不在竖栏一侧多空出一条；结构保持一致，开合或旋转时不重建输入框。
+  static Widget fillHiddenBar(Widget child) => ValueListenableBuilder<bool>(
+    valueListenable: playerFullScreen,
+    builder: (context, _, child) {
+      final removeSide = !sheetUseSafeArea;
+      return MediaQuery.removePadding(
+        context: context,
+        removeLeft: removeSide,
+        removeRight: removeSide,
+        child: child!,
+      );
+    },
+    child: child,
+  );
+
+  static Future<T?> showSheet<T>({
+    required BuildContext context,
+    required WidgetBuilder builder,
+    bool isScrollControlled = false,
+    bool enableDrag = true,
+    BoxConstraints? constraints,
+  }) => showModalBottomSheet<T>(
+    context: context,
+    useSafeArea: sheetUseSafeArea,
+    isScrollControlled: isScrollControlled,
+    enableDrag: enableDrag,
+    constraints: constraints,
+    builder: (context) => removeSideInsets(context, Builder(builder: builder)),
+  );
+
   static Widget dialogSafeArea(BuildContext context, Widget dialog) =>
       ValueListenableBuilder<bool>(
         valueListenable: playerFullScreen,
-        builder: (context, hidden, dialog) {
-          if (!_isVideoRoute && !hidden) return SafeArea(child: dialog!);
+        builder: (context, fullScreen, dialog) {
+          // 竖状态栏隐藏与否组件结构都一样，只改参数：开合或全屏切换时状态会变，
+          // 结构一变，对话框里有状态的内容（测速、输入框等）就会被整个重建
+          final centerAcrossBar = _isVideoRoute || fullScreen;
           final padding = MediaQuery.paddingOf(context);
-          final vertical = [
-            padding.top,
-            padding.bottom,
-            padding.left,
-            padding.right,
-          ].reduce(max);
-          return SafeArea(
-            left: false,
-            right: false,
-            minimum: EdgeInsets.symmetric(vertical: vertical),
-            child: dialog!,
+          // The fullscreen player's layout can disregard the physical camera
+          // inset. A dialog still needs it, in the same units as its layout.
+          final system = fullScreen
+              ? RailViewportScope.of(context)?.systemInsets ?? EdgeInsets.zero
+              : EdgeInsets.zero;
+          final side = centerAcrossBar
+              ? max(
+                  0.0,
+                  max(
+                        max(padding.left, padding.right),
+                        max(system.left, system.right),
+                      ) -
+                      _dialogSideInset,
+                )
+              : 0.0;
+          return MediaQuery.removePadding(
+            context: context,
+            removeLeft: centerAcrossBar,
+            removeRight: centerAcrossBar,
+            child: SafeArea(
+              minimum: EdgeInsets.symmetric(horizontal: side),
+              child: dialog!,
+            ),
           );
         },
         child: dialog,
       );
+
+  // Matches Dialog's default horizontal insetPadding.
+  static const _dialogSideInset = 40.0;
 
   static bool? _mainHidesStatusBar;
   static void setMainHidesStatusBar(bool hides, {bool force = false}) {
@@ -278,11 +342,26 @@ abstract final class IOSNativeTabBar {
   }
 
   static Map<String, Object>? _surfaceAppearance;
-  static void setSurfaceAppearance({required int color, required bool dark}) {
+  static void setSurfaceAppearance({
+    required int color,
+    required bool dark,
+    int? accent,
+    int? onAccent,
+  }) {
     if (!isAvailable) return;
     final previous = _surfaceAppearance;
-    if (previous?['color'] == color && previous?['dark'] == dark) return;
-    _surfaceAppearance = {'color': color, 'dark': dark};
+    if (previous?['color'] == color &&
+        previous?['dark'] == dark &&
+        previous?['accent'] == accent &&
+        previous?['onAccent'] == onAccent) {
+      return;
+    }
+    _surfaceAppearance = {
+      'color': color,
+      'dark': dark,
+      'accent': ?accent,
+      'onAccent': ?onAccent,
+    };
     _invokeNavigation('setSurfaceAppearance', _surfaceAppearance!);
   }
 
@@ -338,11 +417,16 @@ abstract final class IOSNativeTabBar {
 
   static Future<void> init() async {
     if (!Platform.isIOS) return;
-    railContentMargin.value = Pref.railContentMargin;
-    _railMarginSubscription ??= GStorage.setting
-        .watch(key: SettingBoxKey.railContentMargin)
+    railContentMargin.value = RailSpacing.clearance;
+    hideTopBar.value = Pref.hideTopBar;
+    _hideTopBarSubscription ??= GStorage.setting
+        .watch(key: SettingBoxKey.hideTopBar)
         .listen((_) {
-          railContentMargin.value = Pref.railContentMargin;
+          final next = Pref.hideTopBar;
+          hideTopBar.value = next;
+          if (!next) {
+            setTopTabBarCollapseProgress(0, animated: true);
+          }
         });
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
@@ -392,6 +476,25 @@ abstract final class IOSNativeTabBar {
           topBarRegion.value = TopBarRegion.fromMap(call.arguments);
         case 'safeArea':
           _setSafeArea(call.arguments);
+        case 'topTabSelected':
+          final args = Map<Object?, Object?>.from(call.arguments as Map);
+          final group = args['group'] as String?;
+          final index = args['index'] as int?;
+          if (group != null && index != null) {
+            _topTabHandlers[group]?.onSelect(index);
+          }
+        case 'topTabReselected':
+          final args = Map<Object?, Object?>.from(call.arguments as Map);
+          final group = args['group'] as String?;
+          final index = args['index'] as int?;
+          if (group != null && index != null) {
+            _topTabHandlers[group]?.onReselect(index);
+          }
+        case 'topTabBarTop':
+          final top = (call.arguments as num?)?.toDouble();
+          if (top != null && top.isFinite) {
+            nativeTopTabBarTop.value = top;
+          }
         case 'verticalBarHidden':
           verticalBarHidden.value = call.arguments as bool;
       }
@@ -415,6 +518,13 @@ abstract final class IOSNativeTabBar {
 
   static void _setSafeArea(Object? value) {
     if (value is! Map) return;
+    if (value.containsKey('railSide')) {
+      railSide.value = switch (value['railSide']) {
+        'left' => RailSide.left,
+        'right' => RailSide.right,
+        _ => null,
+      };
+    }
     double side(String key) => (value[key] as num?)?.toDouble() ?? 0;
     safeArea.value = EdgeInsets.fromLTRB(
       side('left'),
@@ -460,6 +570,125 @@ abstract final class IOSNativeTabBar {
     }
   }
 
+  static bool usesNativeTopTabBar(BuildContext context) =>
+      _enabled &&
+      rightRailDevice.value &&
+      (RailViewportScope.of(context)?.normalizedTop ?? false);
+
+  /// Logical top clearance below the 40pt native Liquid Glass UITabBar capsule
+  /// (`topY + 40pt capsule - 6pt` in native pt, divided by uiScale). On the
+  /// outer Duo display the capsule aligns with the camera cutout (`topY ≈ 28`),
+  /// while the inner display uses `topY = 12`.
+  static double nativeTopTabBarClearance(BuildContext context) {
+    final reportedTop = RailViewportScope.of(context)?.topTabBarTop;
+    final topY =
+        reportedTop ??
+        (MediaQuery.sizeOf(context).shortestSide < 600 ? 28.0 : 12.0);
+    return MediaQuery.viewPaddingOf(context).top + (topY + 34) / Pref.uiScale;
+  }
+
+  /// Scroll travel in logical pixels that moves the floating top section bar
+  /// from fully visible (`0.0`) to fully retracted (`1.0`), matching 1:1
+  /// vertical displacement in native screen points (`topY + 46pt`).
+  static double nativeTopTabBarCollapseExtent(BuildContext context) {
+    final reportedTop = RailViewportScope.of(context)?.topTabBarTop;
+    final topY =
+        reportedTop ??
+        (MediaQuery.sizeOf(context).shortestSide < 600 ? 28.0 : 12.0);
+    return (topY + 46.0) / Pref.uiScale;
+  }
+
+  static final Map<
+    String,
+    ({
+      Object owner,
+      ValueChanged<int> onSelect,
+      ValueChanged<int> onReselect,
+    })
+  >
+  _topTabHandlers = {};
+
+  static void registerTopTabHandler(
+    String group, {
+    required Object owner,
+    required ValueChanged<int> onSelect,
+    required ValueChanged<int> onReselect,
+  }) {
+    _topTabHandlers[group] = (
+      owner: owner,
+      onSelect: onSelect,
+      onReselect: onReselect,
+    );
+  }
+
+  static void unregisterTopTabHandler(String group, {required Object owner}) {
+    if (_topTabHandlers[group]?.owner == owner) {
+      _topTabHandlers.remove(group);
+    }
+  }
+
+  static double _topTabCollapseProgress = 0;
+  static String _lastTopTabGroup = '';
+
+  static double get topTabCollapseProgress => _topTabCollapseProgress;
+  static String get activeTopTabGroup => _lastTopTabGroup;
+
+  static void setTopTabBar({
+    required bool visible,
+    String group = '',
+    List<String> titles = const [],
+    int selected = 0,
+    double leadingInset = 0,
+    double trailingInset = 0,
+  }) {
+    if (!visible || group != _lastTopTabGroup) {
+      _topTabCollapseProgress = 0;
+    }
+    _lastTopTabGroup = visible ? group : '';
+    if (!_enabled || !Platform.isIOS) return;
+    _invokeNavigation('setTopTabBar', {
+      'visible': visible,
+      'group': group,
+      'titles': titles,
+      'selected': selected,
+      'leadingInset': leadingInset,
+      'trailingInset': trailingInset,
+    });
+  }
+
+  static void setTopTabSelected({required String group, required int selected}) {
+    if (!_enabled || !Platform.isIOS) return;
+    _invokeNavigation('setTopTabSelected', {
+      'group': group,
+      'selected': selected,
+    });
+  }
+
+  static void setTopTabBarCollapseProgress(
+    double progress, {
+    bool animated = false,
+  }) {
+    final effective = hideTopBar.value ? progress.clamp(0.0, 1.0) : 0.0;
+    final atEndpoint = effective == 0.0 || effective == 1.0;
+    if (!animated &&
+        (effective - _topTabCollapseProgress).abs() < 0.004 &&
+        !(atEndpoint && effective != _topTabCollapseProgress)) {
+      return;
+    }
+    if (animated && effective == _topTabCollapseProgress) {
+      return;
+    }
+    _topTabCollapseProgress = effective;
+    if (!_enabled || !Platform.isIOS) return;
+    _invokeNavigation('setTopTabBarCollapse', {
+      'progress': effective,
+      'animated': animated,
+    });
+  }
+
+  static void setTopTabBarCollapsed(bool collapsed) =>
+      setTopTabBarCollapseProgress(collapsed ? 1.0 : 0.0, animated: true);
+
   static void setHidden(bool hidden) {
     if (_enabled) _channel.invokeMethod('setHidden', hidden);
   }
@@ -489,25 +718,29 @@ class NativeSafeArea extends StatelessWidget {
                 return ValueListenableBuilder<bool>(
                   valueListenable: IOSNativeTabBar.playerFullScreen,
                   builder: (context, fullscreen, child) {
-                    return ValueListenableBuilder<bool>(
-                      valueListenable: IOSNativeTabBar.rightRailDevice,
-                      builder: (context, rail, child) {
+                    return ListenableBuilder(
+                      listenable: Listenable.merge([
+                        IOSNativeTabBar.rightRailDevice,
+                        IOSNativeTabBar.railSide,
+                        IOSNativeTabBar.nativeTopTabBarTop,
+                      ]),
+                      builder: (context, child) {
+                        final rail = IOSNativeTabBar.rightRailDevice.value;
                         final mediaQuery = MediaQuery.of(context);
                         var nativeInsets = insets;
-                        final verticalRail = rail && insets.right >= 72;
+                        final verticalRail =
+                            rail &&
+                            RailSpacing.sideFor(
+                                  insets,
+                                  reportedSide: IOSNativeTabBar.railSide.value,
+                                ) !=
+                                null;
                         if (rail) {
-                          // Reserve the rail plus a single, configurable native-point margin.
-                          // Page gutters never add another trailing inset.
-                          final right = RailSpacing.rightInset(
-                            insets.right,
+                          nativeInsets = RailSpacing.windowInsets(
+                            insets,
                             fullScreen: fullscreen,
                             contentMargin: contentMargin,
-                          );
-                          nativeInsets = insets.copyWith(
-                            right: right,
-                            top: fullscreen
-                                ? 0
-                                : (verticalRail ? 12 : insets.top),
+                            reportedSide: IOSNativeTabBar.railSide.value,
                           );
                         }
                         final viewPadding = nativeInsets / scale;
@@ -524,8 +757,11 @@ class NativeSafeArea extends StatelessWidget {
                           ),
                           child: RailViewportScope(
                             insets: rail ? viewPadding : EdgeInsets.zero,
+                            systemInsets: insets / scale,
                             windowWidth: mediaQuery.size.width,
                             normalizedTop: verticalRail,
+                            topTabBarTop:
+                                IOSNativeTabBar.nativeTopTabBarTop.value,
                             child: child!,
                           ),
                         );
@@ -604,6 +840,271 @@ class TopBarRegionScope
     extends InheritedNotifier<ValueNotifier<TopBarRegion?>> {
   TopBarRegionScope({super.key, required super.child})
     : super(notifier: IOSNativeTabBar.topBarRegion);
+}
+
+/// Top clearance reserved inside scrollables that scroll underneath a floating
+/// native Liquid Glass top tab bar (Home & Dynamics on iPhone Duo).
+class FloatingTopBarInset extends InheritedWidget {
+  const FloatingTopBarInset({
+    super.key,
+    required this.top,
+    required super.child,
+  });
+
+  final double top;
+
+  static double of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<FloatingTopBarInset>()
+          ?.top ??
+      0;
+
+  @override
+  bool updateShouldNotify(FloatingTopBarInset oldWidget) => top != oldWidget.top;
+}
+
+/// Pure helper that maps a [TabController]'s continuous horizontal swipe
+/// position to a target tab index with slight midpoint hysteresis (`±0.52`),
+/// while ignoring intermediate indices during programmatic `animateTo` hops.
+@visibleForTesting
+int resolveSwipeSyncedTabIndex({
+  required double animationValue,
+  required int currentSynced,
+  required int length,
+  double hysteresisThreshold = 0.52,
+}) {
+  if (length <= 1) return 0;
+  final clampedCurrent = currentSynced.clamp(0, length - 1);
+  final clampedValue = animationValue.clamp(0.0, (length - 1).toDouble());
+  final delta = clampedValue - clampedCurrent;
+  if (delta >= hysteresisThreshold || delta <= -hysteresisThreshold) {
+    return clampedValue.round().clamp(0, length - 1);
+  }
+  return clampedCurrent;
+}
+
+/// Synchronizes a Flutter [TabController] with the native Liquid Glass top
+/// section bar in real time during interactive horizontal swipes, while
+/// ignoring intermediate pages during programmatic multi-hop `animateTo` calls.
+class NativeTopTabSync {
+  NativeTopTabSync({
+    required this.group,
+    required this.controller,
+    void Function(String group, int index)? onSelectSync,
+    VoidCallback? onRevealBar,
+  }) : _syncedIndex = controller.index,
+       _onSelectSync =
+           onSelectSync ??
+           ((group, index) => IOSNativeTabBar.setTopTabSelected(
+             group: group,
+             selected: index,
+           )),
+       _onRevealBar =
+           onRevealBar ??
+           (() {
+             if (IOSNativeTabBar.activeTopTabGroup == group) {
+               IOSNativeTabBar.setTopTabBarCollapseProgress(0, animated: true);
+             }
+           }) {
+    controller.addListener(_onTabChanged);
+    controller.animation?.addListener(_onAnimationChanged);
+  }
+
+  final String group;
+  final TabController controller;
+  final void Function(String group, int index) _onSelectSync;
+  final VoidCallback _onRevealBar;
+
+  int _syncedIndex;
+  bool _disposed = false;
+
+  int get syncedIndex => _syncedIndex;
+
+  void _emit(int target, {required bool reveal}) {
+    if (_disposed || controller.length <= 0) return;
+    final clamped = target.clamp(0, controller.length - 1);
+    if (clamped == _syncedIndex) return;
+    _syncedIndex = clamped;
+    _onSelectSync(group, clamped);
+    if (reveal) {
+      _onRevealBar();
+    }
+  }
+
+  void _onAnimationChanged() {
+    if (_disposed || controller.indexIsChanging) return;
+    final value = controller.animation?.value;
+    if (value == null) return;
+    final next = resolveSwipeSyncedTabIndex(
+      animationValue: value,
+      currentSynced: _syncedIndex,
+      length: controller.length,
+    );
+    _emit(next, reveal: true);
+  }
+
+  void _onTabChanged() {
+    if (_disposed) return;
+    _emit(controller.index, reveal: true);
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    controller.removeListener(_onTabChanged);
+    controller.animation?.removeListener(_onAnimationChanged);
+  }
+}
+
+/// Pure scroll-progress tracker that couples vertical list scrolling 1:1 to the
+/// floating Liquid Glass top bar collapse progress (`0.0` visible → `1.0`
+/// retracted) and snaps smoothly on release, matching iOS 26/27 bar
+/// minimization physics.
+@visibleForTesting
+class NativeTopTabScrollTracker {
+  NativeTopTabScrollTracker({
+    required this.readProgress,
+    required this.writeProgress,
+  });
+
+  final double Function() readProgress;
+  final void Function(double progress, {required bool animated}) writeProgress;
+
+  int _lastDirection = 0; // +1 scrolling down (hiding), -1 scrolling up (showing)
+
+  void handleUpdate({
+    required double pixels,
+    required double maxScrollExtent,
+    required double scrollDelta,
+    required double collapseExtent,
+  }) {
+    if (collapseExtent <= 0 || maxScrollExtent <= 0) {
+      if (readProgress() != 0) {
+        writeProgress(0, animated: false);
+      }
+      _lastDirection = 0;
+      return;
+    }
+
+    if (pixels <= 0) {
+      _lastDirection = -1;
+      if (readProgress() != 0) {
+        writeProgress(0, animated: false);
+      }
+      return;
+    }
+
+    // Ignore bottom rubber-band overscroll so bouncing at the end of a feed
+    // never jitters the top bar.
+    if (pixels >= maxScrollExtent) {
+      return;
+    }
+
+    if (scrollDelta == 0) return;
+
+    _lastDirection = scrollDelta > 0 ? 1 : -1;
+    final current = readProgress();
+    final next = (current + scrollDelta / collapseExtent).clamp(0.0, 1.0);
+    // Near the very top of the feed, never retract further than the list has
+    // actually scrolled down so pulling back to y=0 reaches 0.0 seamlessly.
+    final maxAllowedAtTop = pixels < collapseExtent
+        ? (pixels / collapseExtent).clamp(0.0, 1.0)
+        : 1.0;
+    final bounded = next > maxAllowedAtTop ? maxAllowedAtTop : next;
+    writeProgress(bounded, animated: false);
+  }
+
+  void handleScrollEnd({
+    required double pixels,
+    required double collapseExtent,
+  }) {
+    final current = readProgress();
+    if (pixels <= collapseExtent * 0.5) {
+      _lastDirection = 0;
+      if (current != 0) {
+        writeProgress(0, animated: true);
+      }
+      return;
+    }
+    if (current <= 0 || current >= 1) {
+      _lastDirection = 0;
+      return;
+    }
+    final shouldCollapse = switch (_lastDirection) {
+      > 0 => current >= 0.35,
+      < 0 => current > 0.65,
+      _ => current >= 0.5,
+    };
+    _lastDirection = 0;
+    writeProgress(shouldCollapse ? 1.0 : 0.0, animated: true);
+  }
+
+  void reset() {
+    _lastDirection = 0;
+  }
+}
+
+/// Listens to vertical feed scrolls to continuously slide & scale the floating
+/// native Liquid Glass top section bar 1:1 with scrolling, snapping cleanly on
+/// release, bound live to [SettingBoxKey.hideTopBar].
+class NativeTopTabBarScrollListener extends StatefulWidget {
+  const NativeTopTabBarScrollListener({
+    super.key,
+    required this.enabled,
+    required this.child,
+  });
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  State<NativeTopTabBarScrollListener> createState() =>
+      _NativeTopTabBarScrollListenerState();
+}
+
+class _NativeTopTabBarScrollListenerState
+    extends State<NativeTopTabBarScrollListener> {
+  late final NativeTopTabScrollTracker _tracker = NativeTopTabScrollTracker(
+    readProgress: () => IOSNativeTabBar.topTabCollapseProgress,
+    writeProgress: IOSNativeTabBar.setTopTabBarCollapseProgress,
+  );
+
+  bool _handleScroll(ScrollNotification notification) {
+    if (!widget.enabled || !IOSNativeTabBar.hideTopBar.value) {
+      _tracker.reset();
+      return false;
+    }
+    final metrics = notification.metrics;
+    if (metrics.axis != Axis.vertical) return false;
+    final extent = IOSNativeTabBar.nativeTopTabBarCollapseExtent(context);
+
+    if (notification is ScrollUpdateNotification) {
+      _tracker.handleUpdate(
+        pixels: metrics.pixels,
+        maxScrollExtent: metrics.maxScrollExtent,
+        scrollDelta: notification.scrollDelta ?? 0,
+        collapseExtent: extent,
+      );
+      return false;
+    }
+
+    if (notification is ScrollEndNotification) {
+      _tracker.handleScrollEnd(
+        pixels: metrics.pixels,
+        collapseExtent: extent,
+      );
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    return NotificationListener<ScrollNotification>(
+      onNotification: _handleScroll,
+      child: widget.child,
+    );
+  }
 }
 
 /// 状态栏那一行里能放顶栏的位置，见 [IOSNativeTabBar.topBarRegion]

@@ -1,8 +1,8 @@
-import 'dart:math';
-
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
+import 'package:PiliPlus/common/widgets/modal_bottom_sheet_layout.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/pages/setting/widgets/switch_item.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -97,11 +97,9 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
       useSafeArea: true,
       isScrollControlled: true,
       clipBehavior: Clip.hardEdge,
-      constraints: BoxConstraints(
-        maxWidth: min(640, MediaQuery.shortestSideOf(context)),
-      ),
+      constraints: const BoxConstraints(),
       builder: (context) {
-        return Column(
+        final child = Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const SizedBox(height: 10),
@@ -120,9 +118,10 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
                 title: Text(item.title, style: const TextStyle(fontSize: 14)),
               ),
             ),
-            SizedBox(height: 25 + MediaQuery.viewPaddingOf(context).bottom),
+            const ViewSafeArea.bottom(minBottom: 25),
           ],
         );
+        return ModalBottomSheetLayout.width(child: child);
       },
     );
   }
@@ -169,11 +168,10 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
           const SizedBox(width: 16),
         ],
       ),
-      body: ViewSafeArea(
-        child: ListView(
-          padding: .only(
-            bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-          ),
+      body: CustomScrollView(
+        slivers: [
+          ViewSliverSafeArea.all(
+            sliver: SliverList.list(
           children: [
             Padding(
               padding: const EdgeInsets.only(
@@ -237,6 +235,8 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
             ),
           ],
         ),
+      ),
+        ],
       ),
     );
   }

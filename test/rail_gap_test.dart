@@ -11,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets(
-    'visible home card-to-rail clearance is exactly 4 native points',
+    'visible home card-to-rail clearance matches 12pt left screen edge',
     (tester) async {
       tester.view.physicalSize = const Size(466 * 2, 678 * 2);
       tester.view.devicePixelRatio = 2;
@@ -130,7 +130,7 @@ void main() {
       final after =
           tester.getRect(find.byKey(railKey)).left -
           tester.getRect(find.byKey(cardKey)).right;
-      expect(after, 4);
+      expect(after, 12);
       expect(tester.getRect(find.byKey(cardKey)).left, greaterThan(12));
       await capture('v20-gap-after');
       expect(tester.takeException(), isNull);

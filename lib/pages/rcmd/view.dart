@@ -9,6 +9,8 @@ import 'package:PiliPlus/common/widgets/video_card/video_card_v.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/pages/rcmd/controller.dart';
 import 'package:PiliPlus/utils/grid.dart';
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart'
+    show FloatingTopBarInset;
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
@@ -41,7 +43,10 @@ class _RcmdPageState extends State<RcmdPage>
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverPadding(
-              padding: const .only(top: Style.cardSpace, bottom: 100),
+              padding: EdgeInsets.only(
+                top: FloatingTopBarInset.of(context) + Style.cardSpace,
+                bottom: 100,
+              ),
               sliver: Obx(
                 () => _buildBody(colorScheme, controller.loadingState.value),
               ),
@@ -98,7 +103,7 @@ class _RcmdPageState extends State<RcmdPage>
                       return GestureDetector(
                         onTap: () => controller
                           ..animateToTop()
-                          ..onRefresh(),
+                          ..showRefresh(),
                         child: Card(
                           child: Container(
                             alignment: Alignment.center,

@@ -30,10 +30,65 @@ class _HomePageState extends CommonPageState<HomePage>
   final _mainController = Get.find<MainController>();
 
   @override
-  bool get needsCorrection => _homeController.hideTopBar;
+  bool get needsCorrection =>
+      _homeController.hideTopBar &&
+      _mainController.homeToolsPlacement.value != HomeToolsPlacement.rightRail;
 
   @override
   bool get wantKeepAlive => true;
+
+  late final NativeTopTabSync _topTabSync;
+
+  @override
+  void initState() {
+    super.initState();
+    _topTabSync = NativeTopTabSync(
+      group: 'home',
+      controller: _homeController.tabController,
+    );
+    IOSNativeTabBar.registerTopTabHandler(
+      'home',
+      owner: this,
+      onSelect: (index) {
+        if (!mounted || index < 0 || index >= _homeController.tabs.length) {
+          return;
+        }
+        feedBack();
+        _homeController.tabController.animateTo(index);
+      },
+      onReselect: (_) {
+        if (!mounted) return;
+        feedBack();
+        IOSNativeTabBar.setTopTabBarCollapseProgress(0, animated: true);
+        _homeController.animateToTop();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _topTabSync.dispose();
+    IOSNativeTabBar.unregisterTopTabHandler('home', owner: this);
+    super.dispose();
+  }
+
+  @override
+  bool onNotificationType1(UserScrollNotification notification) {
+    if (_mainController.homeToolsPlacement.value ==
+        HomeToolsPlacement.rightRail) {
+      return false;
+    }
+    return super.onNotificationType1(notification);
+  }
+
+  @override
+  bool onNotificationType2(ScrollNotification notification) {
+    if (_mainController.homeToolsPlacement.value ==
+        HomeToolsPlacement.rightRail) {
+      return false;
+    }
+    return super.onNotificationType2(notification);
+  }
 
   double get _railTopSpacing =>
       _mainController.useBottomNav &&
@@ -45,16 +100,10 @@ class _HomePageState extends CommonPageState<HomePage>
       ? MediaQuery.viewPaddingOf(context).top
       : 0;
 
-  double get _tabBarHeight =>
-      _railTopSpacing +
-      (_homeController.tabs.length > 1
-          ? 42 + homeTopSpacing(4, _mainController.homeToolsPlacement.value)
-          : 6);
-
   @override
   double get scrollCorrectionExtent =>
       _mainController.homeToolsPlacement.value == HomeToolsPlacement.rightRail
-      ? _tabBarHeight
+      ? 0
       : super.scrollCorrectionExtent;
 
   @override
@@ -66,6 +115,9 @@ class _HomePageState extends CommonPageState<HomePage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final usesNativeGlassTopBar =
+        IOSNativeTabBar.usesNativeTopTabBar(context) &&
+        _homeController.tabs.length > 1;
     Widget tabBar;
     if (_homeController.tabs.length > 1) {
       tabBar = ValueListenableBuilder(
@@ -101,6 +153,21 @@ class _HomePageState extends CommonPageState<HomePage>
     } else {
       tabBar = const SizedBox(height: 6);
     }
+    Widget body = onBuild(
+      tabBarView(
+        controller: _homeController.tabController,
+        children: _homeController.tabs.map((e) => e.page).toList(),
+      ),
+    );
+    if (usesNativeGlassTopBar) {
+      body = NativeTopTabBarScrollListener(
+        enabled: true,
+        child: FloatingTopBarInset(
+          top: IOSNativeTabBar.nativeTopTabBarClearance(context),
+          child: body,
+        ),
+      );
+    }
     return Column(
       children: [
         HomeTopTools(
@@ -111,15 +178,8 @@ class _HomePageState extends CommonPageState<HomePage>
                 region == null ? customAppBar() : statusBarAppBar(region),
           ),
         ),
-        _collapsibleTabs(tabBar),
-        Expanded(
-          child: onBuild(
-            tabBarView(
-              controller: _homeController.tabController,
-              children: _homeController.tabs.map((e) => e.page).toList(),
-            ),
-          ),
-        ),
+        if (!usesNativeGlassTopBar) _collapsibleTabs(tabBar),
+        Expanded(child: body),
       ],
     );
   }
@@ -133,40 +193,7 @@ class _HomePageState extends CommonPageState<HomePage>
           child: child,
         );
       }
-      if (!_homeController.hideTopBar ||
-          placement != HomeToolsPlacement.rightRail) {
-        return child!;
-      }
-      Widget reveal(double factor, Widget child) => ExcludeSemantics(
-        excluding: factor == 0,
-        child: ClipRect(
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            heightFactor: factor,
-            child: child,
-          ),
-        ),
-      );
-      if (_mainController.barOffset case final offset?) {
-        return Obx(
-          () => reveal(
-            clampDouble(1 - offset.value / Style.topBarHeight, 0, 1),
-            child!,
-          ),
-        );
-      }
-      if (_homeController.showTopBar case final visible?) {
-        return Obx(
-          () => TweenAnimationBuilder<double>(
-            tween: Tween(end: visible.value ? 1 : 0),
-            duration: const Duration(milliseconds: 500),
-            curve: Curves.easeInOutCubicEmphasized,
-            builder: (_, value, child) =>
-                Opacity(opacity: value, child: reveal(value, child!)),
-            child: child,
-          ),
-        );
-      }
+      // Duo right-rail disables top-bar scroll collapse; tabs stay fixed.
       return child!;
     },
     child: tabs,

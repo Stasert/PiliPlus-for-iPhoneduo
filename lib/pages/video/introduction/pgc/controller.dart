@@ -53,6 +53,9 @@ class PgcIntroController extends CommonIntroController {
   late PgcInfoModel pgcItem;
   late PgcEpisodeType episodeType;
 
+  @override
+  bool get hasEpisodes => episodes.length > 1;
+
   ScrollController? seasonController;
 
   @override
@@ -189,10 +192,9 @@ class PgcIntroController extends CommonIntroController {
               onPressed: () {
                 Get.back();
                 final item = findEpisode(cid.value);
-                showModalBottomSheet(
+                IOSNativeTabBar.showSheet(
                   context: context,
                   isScrollControlled: true,
-                  useSafeArea: IOSNativeTabBar.sheetUseSafeArea,
                   builder: (context) => RepostPanel(
                     rid: epId,
                     /*

@@ -80,6 +80,14 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   final indexNotifier = ValueNotifier(null);
 
   @override
+  bool get hasEpisodes {
+    if (videoDetailCtr.isPlayAll) {
+      return videoDetailCtr.mediaList.length > 1;
+    }
+    return videoDetail.rawValue.hasSeasonOrParts;
+  }
+
+  @override
   void onInit() {
     super.onInit();
     final alwaysExpandIntroPanel = Pref.alwaysExpandIntroPanel;
@@ -401,10 +409,9 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
               ),
               onTap: () {
                 Get.back();
-                showModalBottomSheet(
+                IOSNativeTabBar.showSheet(
                   context: context,
                   isScrollControlled: true,
-                  useSafeArea: IOSNativeTabBar.sheetUseSafeArea,
                   builder: (context) => RepostPanel(
                     rid: videoDetail.aid,
                     dynType: 8,

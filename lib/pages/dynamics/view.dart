@@ -1,5 +1,7 @@
 import 'dart:math' show max;
 
+import 'package:PiliPlus/common/widgets/home_tools_slot.dart';
+import 'package:PiliPlus/common/widgets/rail_page_view.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamics_type.dart';
@@ -12,6 +14,8 @@ import 'package:PiliPlus/pages/dynamics_create/view.dart';
 import 'package:PiliPlus/pages/dynamics_tab/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
+import 'package:PiliPlus/utils/feed_back.dart';
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide DraggableScrollableSheet;
 
@@ -32,24 +36,84 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
   @override
   bool get wantKeepAlive => true;
 
+  late final NativeTopTabSync _topTabSync;
+  final ValueNotifier<double> _feedPixels = ValueNotifier<double>(0.0);
+
+  void _syncActiveFeedPixels() {
+    if (!mounted) return;
+    final sc = _dynamicsController.controller?.scrollController;
+    final next = (sc != null && sc.hasClients) ? sc.position.pixels : 0.0;
+    if ((next - _feedPixels.value).abs() > 0.01) {
+      _feedPixels.value = next;
+    }
+  }
+
+  void _onDynamicsTabChanged() {
+    _syncActiveFeedPixels();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncActiveFeedPixels());
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _topTabSync = NativeTopTabSync(
+      group: 'dynamics',
+      controller: _dynamicsController.tabController,
+    );
+    _dynamicsController.tabController.addListener(_onDynamicsTabChanged);
+    IOSNativeTabBar.registerTopTabHandler(
+      'dynamics',
+      owner: this,
+      onSelect: (index) {
+        if (!mounted || index < 0 || index >= DynamicsTabType.values.length) {
+          return;
+        }
+        feedBack();
+        _dynamicsController.tabController.animateTo(index);
+      },
+      onReselect: (_) {
+        if (!mounted) return;
+        feedBack();
+        IOSNativeTabBar.setTopTabBarCollapseProgress(0, animated: true);
+        _dynamicsController.animateToTop();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _dynamicsController.tabController.removeListener(_onDynamicsTabChanged);
+    _feedPixels.dispose();
+    _topTabSync.dispose();
+    IOSNativeTabBar.unregisterTopTabHandler('dynamics', owner: this);
+    super.dispose();
+  }
+
   Widget _createDynamicBtn(ColorScheme colorScheme, {bool isRight = true}) =>
-      Container(
-        width: 34,
-        height: 34,
-        margin: isRight ? const .only(right: 16) : const .only(left: 16),
-        child: IconButton(
-          tooltip: '发布动态',
-          style: ButtonStyle(
-            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-            backgroundColor: WidgetStatePropertyAll(
-              colorScheme.secondaryContainer,
+      ValueListenableBuilder<bool>(
+        valueListenable: IOSNativeTabBar.homeToolsAvailable,
+        builder: (context, available, child) =>
+            available && (RailViewportScope.of(context)?.normalizedTop ?? false)
+            ? const SizedBox.shrink()
+            : child!,
+        child: Container(
+          width: 34,
+          height: 34,
+          margin: isRight ? const .only(right: 16) : const .only(left: 16),
+          child: IconButton(
+            tooltip: '发布动态',
+            style: ButtonStyle(
+              padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+              backgroundColor: WidgetStatePropertyAll(
+                colorScheme.secondaryContainer,
+              ),
             ),
-          ),
-          onPressed: () => CreateDynPanel.onCreateDyn(context),
-          icon: Icon(
-            Icons.add,
-            size: 18,
-            color: colorScheme.onSecondaryContainer,
+            onPressed: () => CreateDynPanel.onCreateDyn(context),
+            icon: Icon(
+              Icons.add,
+              size: 18,
+              color: colorScheme.onSecondaryContainer,
+            ),
           ),
         ),
       );
@@ -85,6 +149,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
       Success(:final response) => UpPanel(
         upData: response,
         dynamicsController: _dynamicsController,
+        feedPixelsListenable: _feedPixels,
       ),
       Error() => Center(
         child: IconButton(
@@ -96,8 +161,10 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
   }
 
   bool get checkPage =>
-      _mainController.navigationBars[0] != .dynamics &&
-      _mainController.selectedIndex.value == 0;
+      _mainController.homeToolsPlacement.value ==
+          HomeToolsPlacement.rightRail ||
+      (_mainController.navigationBars[0] != .dynamics &&
+          _mainController.selectedIndex.value == 0);
 
   @override
   bool onNotificationType1(UserScrollNotification notification) {
@@ -135,10 +202,36 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
           .toList(),
     );
 
+    final usesNativeGlassTopBar = IOSNativeTabBar.usesNativeTopTabBar(context);
+    final topInset = usesNativeGlassTopBar
+        ? IOSNativeTabBar.nativeTopTabBarClearance(context)
+        : 0.0;
+
+    if (usesNativeGlassTopBar) {
+      child = NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification.metrics.axis == Axis.vertical &&
+              (notification is ScrollUpdateNotification ||
+                  notification is ScrollEndNotification)) {
+            final sc = _dynamicsController.controller?.scrollController;
+            final next = (sc != null && sc.hasClients)
+                ? sc.position.pixels
+                : notification.metrics.pixels;
+            if ((next - _feedPixels.value).abs() > 0.01) {
+              _feedPixels.value = next;
+            }
+          }
+          return false;
+        },
+        child: NativeTopTabBarScrollListener(enabled: true, child: child),
+      );
+    }
+
     switch (upPanelPosition) {
       case .top:
         child = Column(
           children: [
+            if (topInset > 0) SizedBox(height: topInset),
             upPanelPart(colorScheme),
             Expanded(child: child),
           ],
@@ -168,6 +261,37 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         endDrawer = upPanelPart(colorScheme);
         leading = _createDynamicBtn(colorScheme, isRight: false);
         actions = const EndDrawerButton();
+    }
+
+    if (usesNativeGlassTopBar) {
+      Widget body = onBuild(child);
+      if (upPanelPosition != .top) {
+        body = FloatingTopBarInset(top: topInset, child: body);
+      }
+      if (upPanelPosition == .leftDrawer || upPanelPosition == .rightDrawer) {
+        final topPad = MediaQuery.viewPaddingOf(context).top;
+        body = Stack(
+          children: [
+            body,
+            Positioned(
+              top: topPad,
+              left: upPanelPosition == .leftDrawer ? 4 : null,
+              right: upPanelPosition == .rightDrawer ? 4 : null,
+              child: upPanelPosition == .leftDrawer
+                  ? const DrawerButton()
+                  : const EndDrawerButton(),
+            ),
+          ],
+        );
+      }
+      return Scaffold(
+        primary: false,
+        resizeToAvoidBottomInset: false,
+        backgroundColor: Colors.transparent,
+        drawer: drawer,
+        endDrawer: endDrawer,
+        body: body,
+      );
     }
 
     final tabRow = Row(

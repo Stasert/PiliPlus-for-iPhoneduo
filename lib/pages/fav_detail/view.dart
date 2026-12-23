@@ -5,6 +5,8 @@ import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/fav_order_type.dart';
@@ -50,89 +52,57 @@ class _FavDetailPageState extends State<FavDetailPage>
     );
   }
 
-  late EdgeInsets padding;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    padding = MediaQuery.viewPaddingOf(context);
-    return Obx(() {
-      final enableMultiSelect = controller.enableMultiSelect.value;
-      return popScope(
-        canPop: !enableMultiSelect,
-        onPopInvokedWithResult: (didPop, result) {
-          if (enableMultiSelect) {
-            controller.handleSelect();
-          }
-        },
-        child: SimpleScaffold(
-          fab: Padding(
-            padding: .only(
-              right: kFloatingActionButtonMargin + padding.right,
-              bottom: kFloatingActionButtonMargin + padding.bottom,
+    return Obx(
+      () {
+        final enableMultiSelect = controller.enableMultiSelect.value;
+        return popScope(
+          canPop: !enableMultiSelect,
+          onPopInvokedWithResult: (didPop, result) {
+            if (enableMultiSelect) {
+              controller.handleSelect();
+            }
+          },
+          child: SimpleScaffold(
+            fab: ViewSafeArea.fab(
+              minRight: kFloatingActionButtonMargin,
+              minBottom: kFloatingActionButtonMargin,
+              child: Obx(
+                () => controller.folderInfo.value.mediaCount > 0
+                    ? controller.playAllBtn(controller.toViewPlayAll)
+                    : const SizedBox.shrink(),
+              ),
             ),
-            child: Obx(
-              () => controller.folderInfo.value.mediaCount > 0
-                  ? AnimatedSlide(
-                      offset: controller.isPlayAll.value
-                          ? Offset.zero
-                          : const Offset(0.75, 0),
-                      duration: const Duration(milliseconds: 120),
-                      child: GestureDetector(
-                        onHorizontalDragDown: (details) =>
-                            controller.dx = details.localPosition.dx,
-                        onHorizontalDragStart: (details) =>
-                            controller.setIsPlayAll(
-                              details.localPosition.dx < controller.dx,
-                            ),
-                        child: FloatingActionButton.extended(
-                          onPressed: () {
-                            if (controller.isPlayAll.value) {
-                              controller.toViewPlayAll();
-                            } else {
-                              controller.setIsPlayAll(true);
-                            }
-                          },
-                          label: const Text('播放全部'),
-                          icon: const Icon(Icons.playlist_play),
-                        ),
+            body: refreshIndicator(
+              onRefresh: controller.onRefresh,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                controller: controller.scrollController,
+                slivers: [
+                  _buildHeader(enableMultiSelect, theme),
+                  ViewSliverSafeArea.horizontal(
+                    bottom: true,
+                    sliver: Obx(
+                      () => _buildBody(
+                        enableMultiSelect,
+                        theme,
+                        controller.loadingState.value,
                       ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ),
-          body: refreshIndicator(
-            onRefresh: controller.onRefresh,
-            child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              controller: controller.scrollController,
-              slivers: [
-                _buildHeader(enableMultiSelect, theme),
-                SliverPadding(
-                  padding: EdgeInsets.only(
-                    left: padding.left,
-                    right: padding.right,
-                    bottom: padding.bottom + 100,
-                  ),
-                  sliver: Obx(
-                    () => _buildBody(
-                      enableMultiSelect,
-                      theme,
-                      controller.loadingState.value,
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 
   Widget _buildHeader(bool enableMultiSelect, ThemeData theme) {
     return SliverAppBar.medium(
-      automaticallyImplyLeading: true,
       leadingWidth: enableMultiSelect ? 125 : null,
       leading: enableMultiSelect
           ? Row(
@@ -143,12 +113,14 @@ class _FavDetailPageState extends State<FavDetailPage>
                   onPressed: controller.handleSelect,
                   icon: const Icon(Icons.close_outlined),
                 ),
-                Obx(() {
-                  return Text(
-                    '已选: ${controller.checkedCount}',
-                    style: const TextStyle(fontSize: 15),
-                  );
-                }),
+                Obx(
+                  () {
+                    return Text(
+                      '已选: ${controller.checkedCount}',
+                      style: const TextStyle(fontSize: 15),
+                    );
+                  },
+                ),
               ],
             )
           : null,
@@ -207,19 +179,26 @@ class _FavDetailPageState extends State<FavDetailPage>
               );
       }),
       pageOrderBtn,
-      Obx(() {
-        return PopupMenuButton<FavOrderType>(
-          icon: const Icon(Icons.sort),
-          initialValue: controller.order.value,
-          tooltip: '排序方式',
-          onSelected: (value) => controller
-            ..order.value = value
-            ..onReload(),
-          itemBuilder: (context) => FavOrderType.values
-              .map((e) => PopupMenuItem(value: e, child: Text(e.label)))
-              .toList(),
-        );
-      }),
+      Obx(
+        () {
+          return PopupMenuButton<FavOrderType>(
+            icon: const Icon(Icons.sort),
+            initialValue: controller.order.value,
+            tooltip: '排序方式',
+            onSelected: (value) => controller
+              ..order.value = value
+              ..onReload(),
+            itemBuilder: (context) => FavOrderType.values
+                .map(
+                  (e) => PopupMenuItem(
+                    value: e,
+                    child: Text(e.label),
+                  ),
+                )
+                .toList(),
+          );
+        },
+      ),
       if (controller.account.isLogin)
         PopupMenuButton(
           icon: const Icon(Icons.more_vert),
@@ -288,7 +267,9 @@ class _FavDetailPageState extends State<FavDetailPage>
                     ),
                     child: Text(
                       '删除',
-                      style: TextStyle(color: theme.colorScheme.error),
+                      style: TextStyle(
+                        color: theme.colorScheme.error,
+                      ),
                     ),
                   ),
                 ],
@@ -334,7 +315,10 @@ class _FavDetailPageState extends State<FavDetailPage>
       TextButton(
         style: btnStyle,
         onPressed: controller.onRemove,
-        child: Text('删除', style: TextStyle(color: theme.colorScheme.error)),
+        child: Text(
+          '删除',
+          style: TextStyle(color: theme.colorScheme.error),
+        ),
       ),
       const SizedBox(width: 10),
     ];
@@ -347,109 +331,116 @@ class _FavDetailPageState extends State<FavDetailPage>
       color: theme.colorScheme.outline,
     );
     return FlexibleSpaceBar(
-      background: Padding(
-        padding: EdgeInsets.only(
-          top:
-              kToolbarHeight +
-              IOSNativeTabBar.appBarTop(context, safeTop: padding.top) +
-              10,
-          left: 12 + padding.left,
-          right: 12,
-          bottom: 7,
-        ),
+      background: ViewSafeArea.only(
+        left: true,
+        // 和标题栏对齐：iPhone Duo 展开竖屏时标题栏在状态栏那一行里
+        minTop:
+            kToolbarHeight +
+            IOSNativeTabBar.appBarTop(
+              context,
+              safeTop: MediaQuery.viewPaddingOf(context).top,
+            ) +
+            10,
+        minLeft: 12,
+        minRight: 12,
+        minBottom: 7,
         child: SizedBox(
           height: 110,
-          child: Obx(() {
-            final folderInfo = controller.folderInfo.value;
-            return Row(
-              spacing: 12,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Hero(
-                      tag: controller.heroTag,
-                      child: NetworkImgLayer(
-                        width: 176,
-                        height: 110,
-                        src: folderInfo.cover,
+          child: Obx(
+            () {
+              final folderInfo = controller.folderInfo.value;
+              return Row(
+                spacing: 12,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Hero(
+                        tag: controller.heroTag,
+                        child: NetworkImgLayer(
+                          width: 176,
+                          height: 110,
+                          src: folderInfo.cover,
+                        ),
                       ),
-                    ),
-                    Positioned(
-                      right: 6,
-                      top: 6,
-                      child: Obx(() {
-                        if (controller.isOwner ||
-                            controller.loadingState.value is! Success) {
-                          return const SizedBox.shrink();
-                        }
-                        bool isFav = folderInfo.favState == 1;
-                        return iconButton(
-                          size: 28,
-                          iconSize: 18,
-                          tooltip: '${isFav ? '取消' : ''}收藏',
-                          onPressed: () => controller.onFav(isFav),
-                          icon: isFav
-                              ? const Icon(Icons.favorite)
-                              : const Icon(Icons.favorite_border),
-                          bgColor: isFav
-                              ? theme.colorScheme.secondaryContainer
-                              : theme.colorScheme.onInverseSurface,
-                          iconColor: isFav
-                              ? theme.colorScheme.onSecondaryContainer
-                              : theme.colorScheme.onSurfaceVariant,
-                        );
-                      }),
-                    ),
-                  ],
-                ),
-                if (folderInfo.title.isNotEmpty)
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            folderInfo.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: theme.textTheme.titleMedium!.fontSize,
-                              fontWeight: FontWeight.bold,
+                      Positioned(
+                        right: 6,
+                        top: 6,
+                        child: Obx(() {
+                          if (controller.isOwner ||
+                              controller.loadingState.value is! Success) {
+                            return const SizedBox.shrink();
+                          }
+                          bool isFav = folderInfo.favState == 1;
+                          return iconButton(
+                            size: 28,
+                            iconSize: 18,
+                            tooltip: '${isFav ? '取消' : ''}收藏',
+                            onPressed: () => controller.onFav(isFav),
+                            icon: isFav
+                                ? const Icon(Icons.favorite)
+                                : const Icon(Icons.favorite_border),
+                            bgColor: isFav
+                                ? theme.colorScheme.secondaryContainer
+                                : theme.colorScheme.onInverseSurface,
+                            iconColor: isFav
+                                ? theme.colorScheme.onSecondaryContainer
+                                : theme.colorScheme.onSurfaceVariant,
+                          );
+                        }),
+                      ),
+                    ],
+                  ),
+                  if (folderInfo.title.isNotEmpty)
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              folderInfo.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: theme.textTheme.titleMedium!.fontSize,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                        ),
-                        GestureDetector(
-                          onTap: () => Get.toNamed(
-                            '/member?mid=${folderInfo.upper!.mid}',
-                          ),
-                          child: Text(
-                            folderInfo.upper!.name!,
-                            style: TextStyle(color: theme.colorScheme.primary),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        if (folderInfo.intro?.isNotEmpty == true) ...[
-                          Text(
-                            folderInfo.intro!,
-                            style: style,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                          GestureDetector(
+                            onTap: () => Get.toNamed(
+                              '/member?mid=${folderInfo.upper!.mid}',
+                            ),
+                            child: Text(
+                              folderInfo.upper!.name!,
+                              style: TextStyle(
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 4),
+                          if (folderInfo.intro?.isNotEmpty == true) ...[
+                            Text(
+                              folderInfo.intro!,
+                              style: style,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 4),
+                          ],
+                          Text(
+                            '共${folderInfo.mediaCount}条视频 · '
+                            '${BiliUtils.isPublicFavText(folderInfo.attr)}',
+                            style: style,
+                          ),
                         ],
-                        Text(
-                          '共${folderInfo.mediaCount}条视频 · '
-                          '${BiliUtils.isPublicFavText(folderInfo.attr)}',
-                          style: style,
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-              ],
-            );
-          }),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

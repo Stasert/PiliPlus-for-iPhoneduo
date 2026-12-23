@@ -11,21 +11,30 @@ class NativeRootSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final viewport = RailViewportScope.of(context);
-    final right = viewport?.insets.right ?? 0;
-    return ClipRect(clipper: _RootPageClip(raised ? right : 0), child: child);
+    final insets = raised
+        ? viewport?.insets ?? EdgeInsets.zero
+        : EdgeInsets.zero;
+    return ClipRect(
+      clipper: _RootPageClip(
+        insets.left > insets.right ? insets.left : 0,
+        insets.right >= insets.left ? insets.right : 0,
+      ),
+      child: child,
+    );
   }
 }
 
 class _RootPageClip extends CustomClipper<Rect> {
-  const _RootPageClip(this.right);
-  final double right;
+  const _RootPageClip(this.left, this.right);
+  final double left, right;
   @override
   Rect getClip(Size size) => Rect.fromLTWH(
+    left.clamp(0, size.width),
     0,
-    0,
-    (size.width - right).clamp(0, size.width),
+    (size.width - left - right).clamp(0, size.width),
     size.height,
   );
   @override
-  bool shouldReclip(_RootPageClip oldClipper) => oldClipper.right != right;
+  bool shouldReclip(_RootPageClip oldClipper) =>
+      oldClipper.right != right || oldClipper.left != left;
 }

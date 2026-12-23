@@ -48,7 +48,7 @@ class VideoCardHLater extends StatelessWidget {
             : () => onPushLater(videoItem, onViewLater: onViewLater),
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            Style.safeSpace,
+            railLeadingSpace(context, Style.safeSpace),
             5,
             railTrailingSpace(context, Style.safeSpace),
             5,
@@ -56,20 +56,14 @@ class VideoCardHLater extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              AspectRatio(
-                aspectRatio: Style.aspectRatio,
-                child: LayoutBuilder(
-                  builder: (context, boxConstraints) {
-                    final double maxWidth = boxConstraints.maxWidth;
-                    final double maxHeight = boxConstraints.maxHeight;
-                    return Stack(
+              Stack(
                       clipBehavior: Clip.none,
                       children: [
                         NetworkImgLayer(
+                    width: 160,
+                    height: 100,
                           src: videoItem.pic,
-                          width: maxWidth,
-                          height: maxHeight,
-                          cacheWidth: videoItem.dimension?.cacheWidth,
+                    isCacheWidth: videoItem.dimension?.isCacheWidth ?? true,
                         ),
                         ?videoItem.label,
                         ...videoItem.progressIndicator(theme.colorScheme),
@@ -80,9 +74,6 @@ class VideoCardHLater extends StatelessWidget {
                           ),
                         ),
                       ],
-                    );
-                  },
-                ),
               ),
               const SizedBox(width: 10),
               content(context, theme),

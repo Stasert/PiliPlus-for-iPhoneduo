@@ -71,7 +71,7 @@ class StableVideoViewport extends StatefulWidget {
   final bool enabled;
   final Size windowSize;
 
-  /// General rail pages keep a top gutter; the outer video canvas does not.
+  /// General rail pages keep a top gutter; the video canvas reaches the top.
   /// Its collapsed controls retain their own inset from RailViewportScope.
   final bool edgeToEdgeTop;
   final Widget child;

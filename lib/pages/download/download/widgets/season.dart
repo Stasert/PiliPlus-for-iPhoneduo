@@ -132,7 +132,7 @@ class SeasonInfoItem extends StatelessWidget {
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            Style.safeSpace,
+            railLeadingSpace(context, Style.safeSpace),
             5,
             railTrailingSpace(context, Style.safeSpace),
             5,
@@ -143,15 +143,10 @@ class SeasonInfoItem extends StatelessWidget {
               Stack(
                 clipBehavior: .none,
                 children: [
-                  AspectRatio(
-                    aspectRatio: Style.aspectRatio,
-                    child: LayoutBuilder(
-                      builder: (context, constraints) => NetworkImgLayer(
+                  NetworkImgLayer(
+                    width: 160,
+                    height: 100,
                         src: seasonInfo.cover,
-                        width: constraints.maxWidth,
-                        height: constraints.maxHeight,
-                      ),
-                    ),
                   ),
                   const PBadge(text: '合集', top: 6.0, right: 6.0),
                   PBadge(

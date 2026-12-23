@@ -1,6 +1,6 @@
-import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
-
-import 'dart:async';
+import 'package:PiliPlus/utils/ios/native_page_actions.dart';
+import 'package:PiliPlus/common/widgets/rail_page_view.dart';
+import 'dart:async' show Timer;
 
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -8,6 +8,7 @@ import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/player_bar.dart';
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/mine_tab_type.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
@@ -18,12 +19,14 @@ import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/pages/mine/widgets/fav_item.dart';
 import 'package:PiliPlus/pages/mine/widgets/history_item.dart';
+import 'package:PiliPlus/pages/mine/widgets/item_layout.dart';
 import 'package:PiliPlus/pages/mine/widgets/later_item.dart';
 import 'package:PiliPlus/pages/mine/widgets/sub_item.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:flutter_svg/svg.dart';
@@ -31,8 +34,55 @@ import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
+List<NativePageAction> mineHeaderActions(MineController controller) => [
+  if (GStorage.reply != null)
+    const NativePageAction(id: 'myReply', title: '评论记录', symbol: 'bubble.left'),
+  NativePageAction(
+    id: 'anonymity',
+    title: MineController.anonymity.value ? '退出无痕模式' : '进入无痕模式',
+    symbol: MineController.anonymity.value ? 'eye.slash.fill' : 'eye.slash',
+  ),
+  const NativePageAction(
+    id: 'switchAccount',
+    title: '切换账号',
+    symbol: 'person.2',
+  ),
+  NativePageAction(
+    id: 'switchTheme',
+    title: '切换至${controller.nextThemeType.label}主题',
+    symbol: switch (controller.themeType.value.name) {
+      'light' => 'sun.max',
+      'dark' => 'moon',
+      _ => 'circle.lefthalf.filled',
+    },
+  ),
+  const NativePageAction(id: 'settings', title: '设置', symbol: 'gearshape'),
+];
+
+Future<void> runMineHeaderAction(
+  BuildContext context,
+  MineController controller,
+  String id,
+) async {
+  switch (id) {
+    case 'myReply':
+      await Get.toNamed('/myReply');
+    case 'anonymity':
+      MineController.onChangeAnonymity();
+    case 'switchAccount':
+      LoginPageController.switchAccountDialog(context);
+    case 'switchTheme':
+      controller.onChangeTheme();
+    case 'settings':
+      await Get.toNamed('/setting', preventDuplicates: false);
+  }
+}
+
 class MinePage extends StatefulWidget {
-  const MinePage({super.key, this.showBackBtn = false});
+  const MinePage({
+    super.key,
+    this.showBackBtn = false,
+  });
 
   final bool showBackBtn;
 
@@ -45,6 +95,8 @@ class _MediaPageState extends CommonPageState<MinePage>
   final MineController controller = Get.putOrFind(MineController.new);
   late final MainController _mainController = Get.find<MainController>();
   late ThemeData theme;
+  late Color secondary;
+  ColorScheme get colorScheme => theme.colorScheme;
 
   @override
   bool get wantKeepAlive => true;
@@ -73,20 +125,29 @@ class _MediaPageState extends CommonPageState<MinePage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     theme = Theme.of(context);
+    secondary = colorScheme.secondary;
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final secondary = theme.colorScheme.secondary;
     return Column(
       children: [
         // iPhone Duo 展开竖屏：主页面不再给这一页留出顶部安全区，顶部这排按钮
         // 放进状态栏那一行，位置用系统给的（右边让开状态栏）。单独打开的
         // 「我的」页面外面已经让开了顶部安全区，不受影响
-        ValueListenableBuilder(
-          valueListenable: _mainController.homeTopBar,
-          builder: (context, region, child) {
+        ListenableBuilder(
+          listenable: Listenable.merge([
+            _mainController.homeTopBar,
+            IOSNativeTabBar.homeToolsAvailable,
+          ]),
+          builder: (context, child) {
+            if (!widget.showBackBtn &&
+                IOSNativeTabBar.homeToolsAvailable.value &&
+                (RailViewportScope.of(context)?.normalizedTop ?? false)) {
+              return const SizedBox.shrink();
+            }
+            final region = _mainController.homeTopBar.value;
             if (region == null || widget.showBackBtn) return child!;
             return SizedBox(
               height: region.height,
@@ -114,11 +175,11 @@ class _MediaPageState extends CommonPageState<MinePage>
               onRefresh: controller.onRefresh,
               child: onBuild(
                 ListView(
-                  padding: const .only(bottom: 150),
+                  padding: .zero,
                   physics: const AlwaysScrollableScrollPhysics(),
                   children: [
-                    _buildUserInfo(theme, secondary),
-                    _buildActions(secondary),
+                    _buildUserInfo(),
+                    _buildActions(),
                     for (final tab in controller.mineTabs)
                       switch (tab) {
                         .favorite => Obx(_buildFav),
@@ -126,6 +187,7 @@ class _MediaPageState extends CommonPageState<MinePage>
                         .later => Obx(_buildLater),
                         .sub => Obx(_buildSub),
                       },
+                    const ViewSafeArea.bottom(minBottom: 100),
                   ],
                 ),
               ),
@@ -136,34 +198,25 @@ class _MediaPageState extends CommonPageState<MinePage>
     );
   }
 
-  Widget _buildActions(Color primary) {
-    return Row(
-      mainAxisAlignment: .spaceEvenly,
-      children: controller.list
-          .map(
-            (e) => Flexible(
-              child: InkWell(
-                onTap: e.onTap,
-                borderRadius: Style.mdRadius,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 80),
-                  child: AspectRatio(
-                    aspectRatio: 1,
-                    child: Column(
-                      spacing: 6,
-                      mainAxisSize: .min,
-                      mainAxisAlignment: .center,
-                      children: [
-                        Icon(e.icon, color: primary),
-                        Text(e.title, style: const TextStyle(fontSize: 13)),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          )
-          .toList(),
+  Widget _buildActions() {
+    return MineItemLayout(
+      children: controller.list.map(_buildAction).toList(),
+    );
+  }
+
+  Widget _buildAction(MineAction action) {
+    return InkWell(
+      onTap: action.onTap,
+      borderRadius: Style.mdRadius,
+      child: Column(
+        spacing: 6,
+        mainAxisSize: .min,
+        mainAxisAlignment: .center,
+        children: [
+          Icon(action.icon, color: secondary),
+          Text(action.title, style: const TextStyle(fontSize: 13)),
+        ],
+      ),
     );
   }
 
@@ -202,28 +255,33 @@ class _MediaPageState extends CommonPageState<MinePage>
               padding: padding,
               style: style,
               tooltip: '评论记录',
-              onPressed: () => Get.toNamed('/myReply'),
+              onPressed: () =>
+                  runMineHeaderAction(context, controller, 'myReply'),
               icon: const Icon(Icons.message_outlined),
             ),
-          Obx(() {
-            final anonymity = MineController.anonymity.value;
-            return IconButton(
-              iconSize: iconSize,
-              padding: padding,
-              style: style,
-              tooltip: "${anonymity ? '退出' : '进入'}无痕模式",
-              onPressed: MineController.onChangeAnonymity,
-              icon: anonymity
-                  ? const Icon(MdiIcons.incognito)
-                  : const Icon(MdiIcons.incognitoOff),
-            );
-          }),
+          Obx(
+            () {
+              final anonymity = MineController.anonymity.value;
+              return IconButton(
+                iconSize: iconSize,
+                padding: padding,
+                style: style,
+                tooltip: "${anonymity ? '退出' : '进入'}无痕模式",
+                onPressed: () =>
+                    runMineHeaderAction(context, controller, 'anonymity'),
+                icon: anonymity
+                    ? const Icon(MdiIcons.incognito)
+                    : const Icon(MdiIcons.incognitoOff),
+              );
+            },
+          ),
           IconButton(
             iconSize: iconSize,
             padding: padding,
             style: style,
             tooltip: '切换账号',
-            onPressed: () => LoginPageController.switchAccountDialog(context),
+            onPressed: () =>
+                runMineHeaderAction(context, controller, 'switchAccount'),
             icon: const Icon(Icons.switch_account_outlined),
           ),
           Obx(
@@ -232,7 +290,8 @@ class _MediaPageState extends CommonPageState<MinePage>
               padding: padding,
               style: style,
               tooltip: '切换至${controller.nextThemeType.label}主题',
-              onPressed: controller.onChangeTheme,
+              onPressed: () =>
+                  runMineHeaderAction(context, controller, 'switchTheme'),
               icon: controller.themeType.value.icon,
             ),
           ),
@@ -241,7 +300,8 @@ class _MediaPageState extends CommonPageState<MinePage>
             padding: padding,
             style: style,
             tooltip: '设置',
-            onPressed: () => Get.toNamed('/setting', preventDuplicates: false),
+            onPressed: () =>
+                runMineHeaderAction(context, controller, 'settings'),
             icon: const Icon(Icons.settings_outlined),
           ),
           const SizedBox(width: 16),
@@ -250,7 +310,7 @@ class _MediaPageState extends CommonPageState<MinePage>
     );
   }
 
-  Widget _buildUserInfo(ThemeData theme, Color secondary) {
+  Widget _buildUserInfo() {
     final style = TextStyle(
       fontSize: theme.textTheme.titleMedium!.fontSize,
       fontWeight: FontWeight.bold,
@@ -355,12 +415,18 @@ class _MediaPageState extends CommonPageState<MinePage>
                       Text.rich(
                         TextSpan(
                           children: [
-                            TextSpan(text: '硬币 ', style: coinLabelStyle),
+                            TextSpan(
+                              text: '硬币 ',
+                              style: coinLabelStyle,
+                            ),
                             TextSpan(
                               text: userInfo.money?.toString() ?? '-',
                               style: coinValStyle,
                             ),
-                            TextSpan(text: "      经验 ", style: coinLabelStyle),
+                            TextSpan(
+                              text: "      经验 ",
+                              style: coinLabelStyle,
+                            ),
                             TextSpan(
                               text: levelInfo?.currentExp?.toString() ?? '-',
                               style: coinValStyle,
@@ -433,25 +499,17 @@ class _MediaPageState extends CommonPageState<MinePage>
     required TextStyle? labelStyle,
     required VoidCallback onTap,
   }) {
-    return Flexible(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: Style.mdRadius,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 80),
-          child: AspectRatio(
-            aspectRatio: 1,
-            child: Column(
-              spacing: 4,
-              mainAxisSize: .min,
-              mainAxisAlignment: .center,
-              children: [
-                Text(count?.toString() ?? '-', style: countStyle),
-                Text(name, style: labelStyle),
-              ],
-            ),
-          ),
-        ),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: Style.mdRadius,
+      child: Column(
+        spacing: 4,
+        mainAxisSize: .min,
+        mainAxisAlignment: .center,
+        children: [
+          Text(count?.toString() ?? '-', style: countStyle),
+          Text(name, style: labelStyle),
+        ],
       ),
     );
   }
@@ -469,9 +527,9 @@ class _MediaPageState extends CommonPageState<MinePage>
         item: element,
         onPop: () => _autoRefresh(controller.favCtr!),
       ),
-      onPushDetail: () =>
-          Get.toNamed('/fav')
-              ?.whenComplete(() => _autoRefresh(controller.favCtr!)),
+      onPushDetail: () => Get.toNamed(
+        '/fav',
+      )?.whenComplete(() => _autoRefresh(controller.favCtr!)),
     );
   }
 
@@ -483,9 +541,9 @@ class _MediaPageState extends CommonPageState<MinePage>
         item: element,
         onPop: () => _autoRefresh(controller.historyCtr!),
       ),
-      onPushDetail: () =>
-          Get.toNamed('/history')
-              ?.whenComplete(() => _autoRefresh(controller.historyCtr!)),
+      onPushDetail: () => Get.toNamed(
+        '/history',
+      )?.whenComplete(() => _autoRefresh(controller.historyCtr!)),
     );
   }
 
@@ -497,9 +555,9 @@ class _MediaPageState extends CommonPageState<MinePage>
         item: element,
         onPop: () => _autoRefresh(controller.laterCtr!),
       ),
-      onPushDetail: () =>
-          Get.toNamed('/later')
-              ?.whenComplete(() => _autoRefresh(controller.laterCtr!)),
+      onPushDetail: () => Get.toNamed(
+        '/later',
+      )?.whenComplete(() => _autoRefresh(controller.laterCtr!)),
     );
   }
 
@@ -511,9 +569,9 @@ class _MediaPageState extends CommonPageState<MinePage>
         item: element,
         onPop: () => _autoRefresh(controller.subCtr!),
       ),
-      onPushDetail: () =>
-          Get.toNamed('/subscription')
-              ?.whenComplete(() => _autoRefresh(controller.subCtr!)),
+      onPushDetail: () => Get.toNamed(
+        '/subscription',
+      )?.whenComplete(() => _autoRefresh(controller.subCtr!)),
     );
   }
 
@@ -525,7 +583,7 @@ class _MediaPageState extends CommonPageState<MinePage>
   }) {
     final Widget child;
     switch (tabCtr.loadingState.value) {
-      case Loading():
+      case Loading _:
         return const SizedBox.shrink();
       case Success(:final response):
         if (response == null || response.isEmpty) {
@@ -555,18 +613,14 @@ class _MediaPageState extends CommonPageState<MinePage>
           child: Center(child: Text(errMsg, textAlign: .center)),
         );
     }
-    final secondary = theme.colorScheme.secondary;
     return Column(
       children: [
-        Divider(
-          height: 20,
-          color: theme.colorScheme.outline.withValues(alpha: 0.1),
-        ),
+        Divider(height: 20, color: colorScheme.outline.withValues(alpha: 0.1)),
         ListTile(
           dense: true,
           onTap: onPushDetail,
           title: Padding(
-            padding: const EdgeInsets.only(left: 10),
+            padding: const .only(left: 10),
             child: Text.rich(
               TextSpan(
                 children: [

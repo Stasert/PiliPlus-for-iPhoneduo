@@ -27,7 +27,7 @@ class ArticleListItem extends StatelessWidget {
         },
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            Style.safeSpace,
+            railLeadingSpace(context, Style.safeSpace),
             5,
             railTrailingSpace(context, Style.safeSpace),
             5,
@@ -37,17 +37,10 @@ class ArticleListItem extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (item.imageUrls?.isNotEmpty == true)
-                AspectRatio(
-                  aspectRatio: Style.aspectRatio,
-                  child: LayoutBuilder(
-                    builder: (context, boxConstraints) {
-                      return NetworkImgLayer(
+                NetworkImgLayer(
+                  width: 160,
+                  height: 100,
                         src: item.imageUrls!.first,
-                        width: boxConstraints.maxWidth,
-                        height: boxConstraints.maxHeight,
-                      );
-                    },
-                  ),
                 ),
               Expanded(
                 child: Column(

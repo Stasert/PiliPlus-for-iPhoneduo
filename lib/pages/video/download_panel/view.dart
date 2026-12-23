@@ -385,7 +385,7 @@ class _DownloadPanelState extends State<DownloadPanel> {
     int? cid;
 
     String? cover;
-    bool? cacheWidth;
+    bool? isCacheWidth;
 
     switch (episode) {
       case Part part:
@@ -394,7 +394,7 @@ class _DownloadPanelState extends State<DownloadPanel> {
         title = part.part ?? widget.videoDetail!.title!;
         duration = part.duration;
         pubdate = part.ctime;
-        cacheWidth = part.dimension?.cacheWidth;
+        isCacheWidth = part.dimension?.isCacheWidth;
         break;
       case ugc.EpisodeItem item:
         cid = item.cid;
@@ -407,7 +407,7 @@ class _DownloadPanelState extends State<DownloadPanel> {
             view = stat.view;
             danmaku = stat.danmaku;
           }
-          cacheWidth = arc.dimension?.cacheWidth;
+          isCacheWidth = arc.dimension?.isCacheWidth;
         }
         if (item.attribute == 8) {
           isCharging = true;
@@ -424,7 +424,7 @@ class _DownloadPanelState extends State<DownloadPanel> {
           duration = item.duration == null ? null : item.duration! ~/ 1000;
         }
         pubdate = item.pubTime;
-        cacheWidth = item.dimension?.cacheWidth;
+        isCacheWidth = item.dimension?.isCacheWidth;
         break;
     }
     late final primary = colorScheme.primary;
@@ -449,7 +449,7 @@ class _DownloadPanelState extends State<DownloadPanel> {
                 },
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
-                    Style.safeSpace,
+                    railLeadingSpace(context, Style.safeSpace),
                     5,
                     railTrailingSpace(context, Style.safeSpace),
                     5,
@@ -465,7 +465,7 @@ class _DownloadPanelState extends State<DownloadPanel> {
                               src: cover,
                               width: 160,
                               height: 100,
-                              cacheWidth: cacheWidth,
+                              isCacheWidth: isCacheWidth ?? true,
                             ),
                             if (duration != null && duration > 0)
                               PBadge(
@@ -580,9 +580,7 @@ class _DownloadPanelState extends State<DownloadPanel> {
   Widget _buildFooter(Color dividerColor) {
     return Ink(
       color: colorScheme.surfaceContainer,
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.viewPaddingOf(context).bottom,
-      ),
+      child: ViewSafeArea.bottom(
       child: Row(
         children: [
           _buildBottomBtn(
@@ -618,6 +616,7 @@ class _DownloadPanelState extends State<DownloadPanel> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

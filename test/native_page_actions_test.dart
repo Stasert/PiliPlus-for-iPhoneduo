@@ -156,4 +156,63 @@ void main() {
     expect(published.last['backOnly'], false);
     expect(published.last['video'], playing.toMap());
   });
+
+  test('topIndependent actions and nested menu items serialize and dispatch', () async {
+    late Map<String, Object> state;
+    final registry = NativePageActionRegistry(
+      onChanged: (value) => state = value,
+    );
+    final page = Object();
+    final called = <String>[];
+    registry
+      ..setTopPage(page)
+      ..register(
+        page: page,
+        actions: const [
+          NativePageAction(
+            id: 'more',
+            title: '更多',
+            symbol: 'ellipsis',
+            placement: 'topIndependent',
+            menu: [
+              NativePageMenuItem(
+                id: 'more:save',
+                title: '保存动态',
+                symbol: 'square.and.arrow.down',
+              ),
+              NativePageMenuItem(
+                id: 'more:report',
+                title: '举报',
+                symbol: 'exclamationmark.triangle',
+                destructive: true,
+              ),
+              NativePageMenuItem(
+                id: 'more:disabled',
+                title: '禁用项',
+                enabled: false,
+              ),
+            ],
+          ),
+          NativePageAction(
+            id: 'splitRatio',
+            title: '页面比例调节',
+            symbol: 'rectangle.split.2x1',
+            placement: 'topIndependent',
+          ),
+        ],
+        handler: called.add,
+      );
+    final items = state['items'] as List;
+    expect(items.length, 2);
+    expect(items[0], containsPair('placement', 'topIndependent'));
+    final menu = (items[0] as Map)['menu'] as List;
+    expect(menu.length, 3);
+    expect(menu[1], containsPair('destructive', true));
+    final owner = state['owner'] as int;
+    await registry.handle(owner: owner, id: 'more:save');
+    await registry.handle(owner: owner, id: 'more:report');
+    await registry.handle(owner: owner, id: 'more:disabled');
+    await registry.handle(owner: owner, id: 'splitRatio');
+    expect(called, ['more:save', 'more:report', 'splitRatio']);
+  });
 }

@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/member/coin_like_arc/item.dart';
 import 'package:PiliPlus/pages/member_coin_arc/widgets/item.dart';
@@ -16,7 +17,11 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MemberLikeArcPage extends StatefulWidget {
-  const MemberLikeArcPage({super.key, required this.mid, this.name});
+  const MemberLikeArcPage({
+    super.key,
+    required this.mid,
+    this.name,
+  });
 
   final dynamic mid;
   final String? name;
@@ -40,25 +45,21 @@ class _MemberLikeArcPageState extends State<MemberLikeArcPage> {
 
   @override
   Widget build(BuildContext context) {
-    final padding = MediaQuery.viewPaddingOf(context);
     return SimpleScaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: true,
-        title: Text('${widget.mid == mid ? '我' : '${widget.name}'}的推荐'),
+        title: Text(
+          '${widget.mid == mid ? '我' : '${widget.name}'}的推荐',
+        ),
       ),
       body: refreshIndicator(
         onRefresh: _ctr.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            SliverPadding(
-              padding: EdgeInsets.only(
-                top: 7,
-                left: Style.safeSpace + padding.left,
-                right:
-                    railTrailingSpace(context, Style.safeSpace) + padding.right,
-                bottom: padding.bottom + 100,
-              ),
+            ViewSliverSafeArea.all(
+              minTop: 7,
+              minLeft: railLeadingSpace(context, Style.safeSpace),
+              minRight: railTrailingSpace(context, Style.safeSpace),
               sliver: Obx(() => _buildBody(_ctr.loadingState.value)),
             ),
           ],

@@ -8,10 +8,10 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   test(
-    'every vertical rail uses 72pt footprint plus exactly 4pt clearance',
+    'every vertical rail uses 72pt footprint plus exactly 12pt clearance',
     () {
       for (final raw in [72.0, 84.0, 96.0, 112.0]) {
-        expect(RailSpacing.rightInset(raw, fullScreen: false), 76);
+        expect(RailSpacing.rightInset(raw, fullScreen: false), 84);
         expect(RailSpacing.rightInset(raw, fullScreen: true), 0);
       }
       for (final raw in [0.0, 22.0, 59.0]) {
@@ -25,7 +25,7 @@ void main() {
     'titled secondary page': (context) => SideSafeArea(
       child: SimpleScaffold(
         appBar: AppBar(title: const Text('设置 / 搜索 / 历史')),
-        body: ViewSafeArea(
+        body: ViewSafeArea.horizontal(
           child: Builder(
             builder: (context) => Padding(
               padding: railPageInsets(context, const EdgeInsets.all(16)),
@@ -66,7 +66,7 @@ void main() {
       ),
     ),
     'comments with nested safe area': (context) => SideSafeArea(
-      child: ViewSafeArea(
+      child: ViewSafeArea.horizontal(
         child: Builder(
           builder: (context) => ListView(
             padding: railPageInsets(
@@ -80,7 +80,7 @@ void main() {
     ),
     'details below edge-to-edge video': (context) => VideoDetailBodyInsets(
       extendRight: false,
-      child: ViewSafeArea(
+      child: ViewSafeArea.horizontal(
         child: Builder(
           builder: (context) => Padding(
             padding: railPageInsets(

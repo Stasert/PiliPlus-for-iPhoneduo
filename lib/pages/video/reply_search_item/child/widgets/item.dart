@@ -54,7 +54,7 @@ class ReplySearchItem extends StatelessWidget {
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            Style.safeSpace,
+            railLeadingSpace(context, Style.safeSpace),
             5,
             railTrailingSpace(context, Style.safeSpace),
             5,
@@ -62,16 +62,12 @@ class ReplySearchItem extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AspectRatio(
-                aspectRatio: Style.aspectRatio,
-                child: LayoutBuilder(
-                  builder: (context, boxConstraints) {
-                    return Stack(
+              Stack(
                       children: [
                         NetworkImgLayer(
+                    width: 160,
+                    height: 100,
                           src: cover,
-                          width: boxConstraints.maxWidth,
-                          height: boxConstraints.maxHeight,
                         ),
                         if (category != null)
                           PBadge(right: 6, top: 6, text: category),
@@ -83,9 +79,6 @@ class ReplySearchItem extends StatelessWidget {
                             type: PBadgeType.gray,
                           ),
                       ],
-                    );
-                  },
-                ),
               ),
               const SizedBox(width: 10),
               Expanded(

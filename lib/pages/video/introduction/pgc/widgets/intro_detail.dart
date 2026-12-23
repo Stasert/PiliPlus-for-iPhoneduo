@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
 import 'package:PiliPlus/common/widgets/selection_text.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/models/common/stat_type.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/result.dart';
 import 'package:PiliPlus/models_new/video/video_tag/data.dart';
@@ -112,15 +113,15 @@ class _IntroDetailState extends State<PgcIntroPanel>
     final TextStyle textStyle = TextStyle(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    return ListView(
+    return CustomScrollView(
       controller: _controller,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.only(
-        left: 14,
-        right: 14,
-        top: 14,
-        bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-      ),
+      slivers: [
+        ViewSliverSafeArea.bottom(
+          minLeft: 14,
+          minRight: 14,
+          minTop: 14,
+          sliver: SliverList.list(
       children: [
         SelectionText(widget.item.title!, style: const TextStyle(fontSize: 16)),
         const SizedBox(height: 4),
@@ -176,6 +177,9 @@ class _IntroDetailState extends State<PgcIntroPanel>
                 .toList(),
           ),
         ],
+      ],
+          ),
+        ),
       ],
     );
   }

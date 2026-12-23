@@ -1,10 +1,7 @@
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
-
-import 'dart:math';
-
-import 'package:PiliPlus/common/widgets/fractionally_sized_box.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/gallery_viewer.dart';
 import 'package:PiliPlus/common/widgets/image_viewer/hero_dialog_route.dart';
+import 'package:PiliPlus/common/widgets/modal_bottom_sheet_layout.dart';
 import 'package:PiliPlus/grpc/im.dart';
 import 'package:PiliPlus/http/dynamics.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -21,6 +18,7 @@ import 'package:PiliPlus/pages/common/publish/publish_route.dart';
 import 'package:PiliPlus/pages/contact/view.dart';
 import 'package:PiliPlus/pages/fav_panel/view.dart';
 import 'package:PiliPlus/pages/share/view.dart';
+import 'package:PiliPlus/pages/video/widgets/video_bottom_sheet_layout.dart';
 import 'package:PiliPlus/utils/android/android_helper.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
@@ -104,10 +102,12 @@ abstract final class PageUtils {
     }
 
     if (context.mounted) {
-      showModalBottomSheet(
+      IOSNativeTabBar.showSheet(
         context: context,
-        builder: (context) => SharePanel(content: content, userList: userList),
-        useSafeArea: IOSNativeTabBar.sheetUseSafeArea,
+        builder: (context) => SharePanel(
+          content: content,
+          userList: userList,
+        ),
         enableDrag: false,
         isScrollControlled: true,
       );
@@ -159,19 +159,16 @@ abstract final class PageUtils {
     required BuildContext context,
     required FavMixin ctr,
   }) {
-    showModalBottomSheet(
+    IOSNativeTabBar.showSheet(
       context: context,
-      useSafeArea: IOSNativeTabBar.sheetUseSafeArea,
       isScrollControlled: true,
-      constraints: BoxConstraints(
-        maxWidth: min(640, MediaQuery.shortestSideOf(context)),
-      ),
+      constraints: const BoxConstraints(),
       builder: (BuildContext context) {
         final maxChildSize =
             PlatformUtils.isMobile && !MediaQuery.isPortraitOf(context)
             ? 1.0
             : 0.7;
-        return DraggableScrollableSheet(
+        final child = DraggableScrollableSheet(
           minChildSize: 0,
           maxChildSize: 1,
           snap: true,
@@ -179,14 +176,18 @@ abstract final class PageUtils {
           snapSizes: [maxChildSize],
           initialChildSize: maxChildSize,
           builder: (BuildContext context, ScrollController scrollController) {
-            return FavPanel(ctr: ctr, scrollController: scrollController);
+            return FavPanel(
+              ctr: ctr,
+              scrollController: scrollController,
+            );
           },
         );
+        return ModalBottomSheetLayout.width(child: child);
       },
     );
   }
 
-  static void reportVideo(int aid) {
+  static void reportVideo(Object aid) {
     Get.toNamed(
       '/webview',
       parameters: {'url': 'https://www.bilibili.com/appeal/?avid=$aid'},
@@ -248,7 +249,10 @@ abstract final class PageUtils {
         }
         toDupNamed(
           '/dynamicDetail',
-          arguments: {'item': item, if (viewComment) 'viewComment': true},
+          arguments: {
+            'item': item,
+            if (viewComment) 'viewComment': true,
+          },
         );
       }
     }
@@ -412,7 +416,10 @@ abstract final class PageUtils {
     }
   }
 
-  static void inAppWebview(String url, {bool off = false}) {
+  static void inAppWebview(
+    String url, {
+    bool off = false,
+  }) {
     if (Pref.openInBrowser) {
       launchURL(url);
     } else {
@@ -456,7 +463,7 @@ abstract final class PageUtils {
   static Future<void>? showVideoBottomSheet(
     BuildContext context, {
     required Widget child,
-    ValueGetter<EdgeInsets>? padding,
+    double padding = 0,
     double maxWidth = 500,
   }) {
     if (!context.mounted) {
@@ -464,28 +471,26 @@ abstract final class PageUtils {
     }
     return Get.key.currentState!.push(
       PublishRoute(
-        pageBuilder: (context, animation, secondaryAnimation) {
-          final isPortrait = MediaQuery.isPortraitOf(context);
-          // 竖状态栏隐藏时（iPhone Duo 视频页）左右铺满，和页面内容一致
-          return ValueListenableBuilder(
-            valueListenable: IOSNativeTabBar.verticalBarHidden,
-            builder: (context, verticalBarHidden, child) => SafeArea(
-              left: !verticalBarHidden,
-              right: !verticalBarHidden,
-              child: child!,
-            ),
-            child: CustomFractionallySizedBox(
-              maxWidth: maxWidth,
-              widthFactor: isPortrait ? 1.0 : 0.5,
-              heightFactor: isPortrait ? 0.7 : 1.0,
-              alignment: isPortrait ? .bottomCenter : .centerRight,
-              child: Padding(
-                padding: isPortrait ? padding?.call() ?? .zero : .zero,
-                child: child,
-              ),
-            ),
-          );
-        },
+        // 竖状态栏隐藏时（iPhone Duo 视频页）左右铺满，和页面内容一致，弹窗
+        // 里看到的左右安全区也一起去掉（同 IOSNativeTabBar.removeSideInsets）。
+        // 隐藏与否都用同一套结构，开合时弹窗内容不重建
+        pageBuilder: (_, _, _) => ValueListenableBuilder(
+          valueListenable: IOSNativeTabBar.playerFullScreen,
+          builder: (context, _, sheet) {
+            final removeSide = !IOSNativeTabBar.sheetUseSafeArea;
+            return MediaQuery.removePadding(
+              context: context,
+              removeLeft: removeSide,
+              removeRight: removeSide,
+              child: SafeArea(child: sheet!),
+            );
+          },
+          child: VideoSheetLayout(
+            maxWidth: maxWidth,
+            padding: padding,
+            child: child,
+          ),
+        ),
         transitionDuration: const Duration(milliseconds: 350),
         transitionBuilder: (context, animation, secondaryAnimation, child) {
           final begin = MediaQuery.isPortraitOf(context)
@@ -506,7 +511,10 @@ abstract final class PageUtils {
     );
   }
 
-  static void toLiveRoom(int? roomId, {bool off = false}) {
+  static void toLiveRoom(
+    int? roomId, {
+    bool off = false,
+  }) {
     if (roomId == null) {
       return;
     }

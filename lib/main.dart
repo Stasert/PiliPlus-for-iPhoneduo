@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/global_data.dart';
 import 'dart:io';
 
 import 'package:PiliPlus/build_config.dart';
@@ -16,6 +17,7 @@ import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/services/logger.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
+import 'package:PiliPlus/utils/cdn_node_store.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/desktop/calc_window_position.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
@@ -37,6 +39,7 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:catcher_2/catcher_2.dart';
 import 'package:collection/collection.dart';
 import 'package:dynamic_color/dynamic_color.dart' show DynamicColorPlugin;
@@ -125,6 +128,9 @@ void main() async {
     DeviceUtils.exitApp();
   }
   ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;
+  // 后台加载 CDN 节点表，设置页第一次打开就能显示节点名
+  CdnNodeStore.preload();
+  await VideoUtils.migrateStoredAkamaiNode();
   await Future.wait([
     _initDownPath(),
     _initTmpPath(),
@@ -153,7 +159,7 @@ void main() async {
     await Future.wait([
       if (Platform.isIOS)
         ?IOSFoldableHelper.applyOrientation()
-      else if (Pref.horizontalScreen)
+      else if (GlobalData().horizontalScreen)
         ?fullMode()
       else
         ?portraitUpMode(),
@@ -254,8 +260,8 @@ void main() async {
       if (useContentUnderTitleBar) window.setContentUnderTitleBar(true);
       if (Pref.isWindowMaximized) window.maximize();
       void show([_]) => window
-        ..focus()
-        ..show();
+        ..show()
+        ..focus();
       switch (WidgetsBinding.instance.schedulerPhase) {
         case .idle || .postFrameCallbacks:
           WidgetsBinding.instance.scheduleFrameCallback(show);
@@ -400,15 +406,15 @@ class MyApp extends StatelessWidget {
     }
     child = ScrollGestureScope(child: child);
     if (PlatformUtils.isDesktop) {
-      return BackDetector(onBack: _onBack, child: child);
-    }
-    if (Platform.isIOS) {
-      return Listener(
+      child = BackDetector(onBack: _onBack, child: child);
+    } else if (Platform.isIOS) {
+      child = Listener(
         onPointerUp: (_) => nativeNavigationObserver.releaseRailGesture(),
         onPointerCancel: (_) => nativeNavigationObserver.releaseRailGesture(),
         child: child,
       );
     }
+    tmpPadding = null;
     return child;
   }
 

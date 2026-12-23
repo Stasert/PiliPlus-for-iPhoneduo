@@ -36,7 +36,7 @@ class MemberComicItem extends StatelessWidget {
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            Style.safeSpace,
+            railLeadingSpace(context, Style.safeSpace),
             5,
             railTrailingSpace(context, Style.safeSpace),
             5,
@@ -46,18 +46,9 @@ class MemberComicItem extends StatelessWidget {
             children: [
               AspectRatio(
                 aspectRatio: Style.aspectRatio3x4,
-                child: LayoutBuilder(
-                  builder:
-                      (BuildContext context, BoxConstraints boxConstraints) {
-                        return NetworkImgLayer(
+                child: NetworkImgLayer.adaptive(
                           src: item.cover,
-                          width: boxConstraints.maxWidth,
-                          height: boxConstraints.maxHeight,
-                          borderRadius: const BorderRadius.all(
-                            Radius.circular(4),
-                          ),
-                        );
-                      },
+                  borderRadius: const .all(.circular(4)),
                 ),
               ),
               const SizedBox(width: 10),

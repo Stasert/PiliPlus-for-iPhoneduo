@@ -52,7 +52,7 @@ class FavPgcItem extends StatelessWidget {
             onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
             child: Padding(
               padding: EdgeInsets.fromLTRB(
-                Style.safeSpace,
+                railLeadingSpace(context, Style.safeSpace),
                 5,
                 railTrailingSpace(context, Style.safeSpace),
                 5,
@@ -60,19 +60,14 @@ class FavPgcItem extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  AspectRatio(
-                    aspectRatio: Style.aspectRatio3x4,
-                    child: LayoutBuilder(
-                      builder: (context, boxConstraints) {
-                        return Stack(
+                  Stack(
                           clipBehavior: Clip.none,
                           children: [
-                            NetworkImgLayer(
+                      AspectRatio(
+                        aspectRatio: Style.aspectRatio3x4,
+                        child: NetworkImgLayer.adaptive(
                               src: item.cover,
-                              width: boxConstraints.maxWidth,
-                              height: boxConstraints.maxHeight,
-                              borderRadius: const BorderRadius.all(
-                                Radius.circular(4),
+                          borderRadius: const .all(.circular(4)),
                               ),
                             ),
                             PBadge(
@@ -96,9 +91,6 @@ class FavPgcItem extends StatelessWidget {
                               ),
                             ),
                           ],
-                        );
-                      },
-                    ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(

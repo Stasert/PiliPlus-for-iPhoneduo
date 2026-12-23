@@ -14,14 +14,21 @@ import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/main_layout.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
+import 'package:PiliPlus/models/common/dynamic/dynamics_type.dart';
+import 'package:PiliPlus/models/common/dynamic/up_panel_position.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
+import 'package:PiliPlus/pages/dynamics_create/view.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
+import 'package:PiliPlus/pages/mine/controller.dart';
+import 'package:PiliPlus/pages/mine/view.dart'
+    show mineHeaderActions, runMineHeaderAction;
 import 'package:PiliPlus/utils/ios/native_page_actions.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
+import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/ios/foldable_helper.dart';
 import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
@@ -50,6 +57,7 @@ class _MainAppState extends PopScopeState<MainApp>
   Brightness? _brightness;
   ModalRoute<dynamic>? _homeRoute;
   bool _homeToolsScheduled = false;
+  Worker? _mineThemeWorker;
 
   @override
   bool get initCanPop => false;
@@ -72,12 +80,13 @@ class _MainAppState extends PopScopeState<MainApp>
       IOSNativeTabBar.rightRailDevice.addListener(_onNativeHomeChanged);
       IOSNativeTabBar.homeToolsAvailable.addListener(_onNativeHomeChanged);
       _nativeTabBarWorkers.addAll([
-        ever(_mainController.selectedIndex, (_) => _onNativeHomeChanged()),
+        ever(_mainController.selectedIndex, (_) => _scheduleHomeTools()),
         ever(
           _mainController.accountService.isLogin,
           (_) => _scheduleHomeTools(),
         ),
         ever(_mainController.msgUnReadCount, (_) => _scheduleHomeTools()),
+        ever(MineController.anonymity, (_) => _scheduleHomeTools()),
       ]);
       _attachNativeTabBar();
       IOSNativeTabBar.topBarRegion.addListener(_onTopBarRegion);
@@ -135,29 +144,53 @@ class _MainAppState extends PopScopeState<MainApp>
       }
       if (!IOSNativeTabBar.rightRailDevice.value) {
         IOSNativeTabBar.removePageActions(_homeRoute!);
+        IOSNativeTabBar.setTopTabBar(visible: false);
         return;
       }
+      final tab =
+          _mainController.navigationBars[_mainController.selectedIndex.value];
+      _syncNativeTopTabBar(tab);
+      final mine = tab == .mine ? Get.putOrFind(MineController.new) : null;
+      final loggedIn = _mainController.accountService.isLogin.value;
       final tools = nativeTabTools(
-        loggedIn: _mainController.accountService.isLogin.value,
-        unread: _mainController.msgUnReadCount.value,
+        loggedIn: loggedIn || (mine != null && !_mainController.hasHome),
+        unread: loggedIn ? _mainController.msgUnReadCount.value : null,
         badgeMode: _mainController.msgBadgeMode,
       );
+      if (mine != null && _mineThemeWorker == null) {
+        _mineThemeWorker = ever(mine.themeType, (_) => _scheduleHomeTools());
+        _nativeTabBarWorkers.add(_mineThemeWorker!);
+      }
       IOSNativeTabBar.setPageActions(
         route: _homeRoute!,
         homeTools: true,
         actions: [
-          for (final tool in tools)
-            NativePageAction(
-              id: tool.id,
-              title: tool.title,
-              badge: tool.badge,
-              symbol: tool.symbol,
-              image: tool.image,
-              group: tool.group,
+          if (mine == null || !_mainController.hasHome)
+            for (final tool in tools)
+              NativePageAction(
+                id: tool.id,
+                title: tool.title,
+                badge: tool.badge,
+                symbol: tool.symbol,
+                image: tool.image,
+                group: tool.group,
+              ),
+          if (mine != null) ...mineHeaderActions(mine),
+          if (tab == .dynamics)
+            const NativePageAction(
+              id: 'publishDynamic',
+              title: '发布动态',
+              symbol: 'plus',
             ),
         ],
-        onAction: (id) {
-          if (!mounted || !(_homeRoute?.isCurrent ?? false)) return;
+        onAction: (id) async {
+          if (!mounted ||
+              !(_homeRoute?.isCurrent ?? false) ||
+              _mainController.navigationBars[_mainController
+                      .selectedIndex
+                      .value] !=
+                  tab)
+            return;
           switch (id) {
             case 'search':
               Get.toNamed(
@@ -180,11 +213,49 @@ class _MainAppState extends PopScopeState<MainApp>
                 ..clearUnreadMsg()
                 ..lastCheckUnreadAt = DateTime.now().millisecondsSinceEpoch;
               Get.toNamed('/whisper');
+            case 'publishDynamic':
+              CreateDynPanel.onCreateDyn(context);
+            default:
+              if (mine != null) {
+                await runMineHeaderAction(context, mine, id);
+              }
           }
         },
       );
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _syncNativeTopTabBar(NavigationBarType tab) {
+    if (!IOSNativeTabBar.enabled || !IOSNativeTabBar.rightRailDevice.value) {
+      return;
+    }
+    if (tab == NavigationBarType.home && _mainController.hasHome) {
+      final home = _mainController.homeController;
+      if (home.tabs.length > 1) {
+        IOSNativeTabBar.setTopTabBar(
+          visible: true,
+          group: 'home',
+          titles: [for (final t in home.tabs) t.label],
+          selected: home.tabController.index,
+        );
+      } else {
+        IOSNativeTabBar.setTopTabBar(visible: false);
+      }
+    } else if (tab == NavigationBarType.dynamics && _mainController.hasDyn) {
+      final dyn = _mainController.dynamicController;
+      final pos = dyn.upPanelPosition;
+      IOSNativeTabBar.setTopTabBar(
+        visible: true,
+        group: 'dynamics',
+        titles: [for (final t in DynamicsTabType.values) t.label],
+        selected: dyn.tabController.index,
+        leadingInset: pos == UpPanelPosition.leftDrawer ? 48 : 0,
+        trailingInset: pos == UpPanelPosition.rightDrawer ? 48 : 0,
+      );
+    } else {
+      IOSNativeTabBar.setTopTabBar(visible: false);
+    }
   }
 
   Future<void> _attachNativeTabBar() async {
@@ -212,6 +283,7 @@ class _MainAppState extends PopScopeState<MainApp>
       _mainController.useNativeTabBar = true;
       _updateNavMode();
     });
+    _scheduleHomeTools();
   }
 
   @override
@@ -235,6 +307,8 @@ class _MainAppState extends PopScopeState<MainApp>
     IOSNativeTabBar.setSurfaceAppearance(
       color: Theme.of(context).canvasColor.toARGB32(),
       dark: _colorScheme.brightness == Brightness.dark,
+      accent: _colorScheme.primary.toARGB32(),
+      onAccent: _colorScheme.onPrimary.toARGB32(),
     );
     _scheduleHomeTools();
   }
@@ -247,14 +321,10 @@ class _MainAppState extends PopScopeState<MainApp>
         !_mainController.useSideBar &&
         IOSFoldableHelper.isIPhone &&
         _mainController.navigationBars.length > 1 &&
-        _padding.right >= 72;
-    // 系统标签栏接管导航时，页面按手机布局显示顶部搜索栏
-    if (_mainController.useNativeTabBar ||
-        _mainController.useStatusBarNav ||
-        IOSNativeTabBar.rightRailDevice.value) {
-      _mainController.useBottomNav = true;
-    } else if (!_mainController.useSideBar) {
-      _mainController.useBottomNav = MediaQuery.isPortraitOf(context);
+        (_padding.right >= 72 || _padding.left >= 72);
+    // 系统标签栏、竖状态栏或右侧竖栏设备接管导航时，useBottomNav 恒为真（见 MainController.useBottomNav）
+    if (!_mainController.useSideBar) {
+      _mainController.isPortrait = MediaQuery.isPortraitOf(context);
     }
     _updateHomeTop();
   }
@@ -308,6 +378,7 @@ class _MainAppState extends PopScopeState<MainApp>
   @override
   void didPopNext() {
     _isCurrent = true;
+    IOSNativeTabBar.setTopTabBarCollapsed(false);
     _syncHomeStatusBar(force: true);
     addObserverMobile(this);
     _mainController
@@ -597,6 +668,7 @@ class _MainAppState extends PopScopeState<MainApp>
             NavigationBarType.dynamics,
             NavigationBarType.mine,
           ].contains(tab);
+      final usesNativeTopBar = IOSNativeTabBar.usesNativeTopTabBar(context);
       final top =
           !_mainController.useBottomNav ||
               _mainController.useStatusBarNav ||
@@ -609,10 +681,15 @@ class _MainAppState extends PopScopeState<MainApp>
               alreadyNormalized:
                   RailViewportScope.of(context)?.normalizedTop ?? false,
             )
+          : tab == NavigationBarType.dynamics && usesNativeTopBar
+          ? 0.0
           : _padding.top;
       return Padding(
         padding: EdgeInsets.only(top: top),
-        child: ClipRect(clipper: const _ClipAbove(), child: tab.page),
+        child: ClipRect(
+          clipper: const _ClipAbove(),
+          child: RepaintBoundary(child: tab.page),
+        ),
       );
     }).toList();
     Widget child;
@@ -621,6 +698,11 @@ class _MainAppState extends PopScopeState<MainApp>
         controller: _mainController.controller,
         physics: const NeverScrollableScrollPhysics(),
         scrollDirection: _mainController.useBottomNav ? .horizontal : .vertical,
+        children: pages,
+      );
+    } else if (_mainController.nativeTabBarTakesOver) {
+      child = _AnimatedMainTabStack(
+        selectedIndex: _mainController.selectedIndex,
         children: pages,
       );
     } else {
@@ -746,6 +828,133 @@ class _MainAppState extends PopScopeState<MainApp>
           onPressed: () => Get.toNamed('/search'),
         ),
       ],
+    );
+  }
+}
+
+/// Smooth crossfade + subtle rail-aligned vertical glide between kept-alive
+/// root tabs (Home / Dynamics / Mine) without flashing intermediate pages.
+class _AnimatedMainTabStack extends StatefulWidget {
+  const _AnimatedMainTabStack({
+    required this.selectedIndex,
+    required this.children,
+  });
+
+  final RxInt selectedIndex;
+  final List<Widget> children;
+
+  @override
+  State<_AnimatedMainTabStack> createState() => _AnimatedMainTabStackState();
+}
+
+class _AnimatedMainTabStackState extends State<_AnimatedMainTabStack>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _anim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+    value: 1,
+  );
+  late final CurvedAnimation _curve = CurvedAnimation(
+    parent: _anim,
+    curve: Curves.easeOutCubic,
+  );
+  late final Set<int> _activated;
+  late int _currentIndex;
+  int? _previousIndex;
+  int _direction = 1;
+  Worker? _worker;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.selectedIndex.value;
+    _activated = {_currentIndex};
+    _worker = ever(widget.selectedIndex, _onIndexChanged);
+    _anim.addStatusListener((status) {
+      if (status == AnimationStatus.completed && _previousIndex != null) {
+        if (mounted) {
+          setState(() => _previousIndex = null);
+        }
+      }
+    });
+  }
+
+  void _onIndexChanged(int next) {
+    if (!mounted || next == _currentIndex) return;
+    setState(() {
+      _direction = next > _currentIndex ? 1 : -1;
+      _previousIndex = _currentIndex;
+      _currentIndex = next;
+      _activated.add(next);
+    });
+    _anim.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _worker?.dispose();
+    _curve.dispose();
+    _anim.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _curve,
+      builder: (context, _) {
+        final t = _curve.value;
+        final animating = _previousIndex != null && t < 1;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            for (var i = 0; i < widget.children.length; i++)
+              if (_activated.contains(i))
+                _buildPage(i, t, animating),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildPage(int index, double t, bool animating) {
+    final isCurrent = index == _currentIndex;
+    final isPrevious = animating && index == _previousIndex;
+    final visible = isCurrent || isPrevious;
+    final double opacity;
+    final double dy;
+    if (animating) {
+      if (isCurrent) {
+        opacity = t;
+        dy = (1 - t) * 14 * _direction;
+      } else if (isPrevious) {
+        opacity = 1 - t;
+        dy = -t * 10 * _direction;
+      } else {
+        opacity = 0;
+        dy = 0;
+      }
+    } else {
+      opacity = isCurrent ? 1 : 0;
+      dy = 0;
+    }
+    // Keep wrapper hierarchy constant across idle and animating frames so
+    // Flutter preserves each root tab's State and top-bar handlers intact.
+    return Offstage(
+      offstage: !visible,
+      child: TickerMode(
+        enabled: isCurrent,
+        child: IgnorePointer(
+          ignoring: !isCurrent,
+          child: Opacity(
+            opacity: opacity,
+            child: Transform.translate(
+              offset: Offset(0, dy),
+              child: widget.children[index],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

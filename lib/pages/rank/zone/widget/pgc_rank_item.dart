@@ -30,33 +30,29 @@ class PgcRankItem extends StatelessWidget {
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            Style.safeSpace,
+            railLeadingSpace(context, Style.safeSpace),
             5,
             railTrailingSpace(context, Style.safeSpace),
             5,
           ),
           child: Row(
+            spacing: 10,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               AspectRatio(
                 aspectRatio: Style.aspectRatio3x4,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    return NetworkImgLayer(
-                      width: constraints.maxWidth,
-                      height: constraints.maxHeight,
-                      src: item.cover,
-                      borderRadius: const BorderRadius.all(Radius.circular(6)),
-                    );
-                  },
+                child: NetworkImgLayer.adaptive(
+                  src: item.cover,
+                  borderRadius: const .all(.circular(6)),
                 ),
               ),
-              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: Text(item.title!)),
+                    Expanded(
+                      child: Text(item.title!),
+                    ),
                     if (item.newEp?.indexShow?.isNotEmpty == true) ...[
                       Text(
                         item.newEp!.indexShow!,
@@ -72,7 +68,10 @@ class PgcRankItem extends StatelessWidget {
                     ],
                     Row(
                       children: [
-                        StatWidget(type: StatType.play, value: item.stat!.view),
+                        StatWidget(
+                          type: StatType.play,
+                          value: item.stat!.view,
+                        ),
                         const SizedBox(width: 8),
                         StatWidget(
                           type: StatType.follow,

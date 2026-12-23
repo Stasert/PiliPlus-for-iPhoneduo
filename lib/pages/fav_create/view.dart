@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_insets_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/msg.dart';
@@ -219,7 +220,8 @@ class _CreateFavPageState extends State<CreateFavPage> {
 
   Widget _buildBody() => ViewInsetsSafeArea(
     child: SingleChildScrollView(
-      padding: .only(bottom: MediaQuery.viewPaddingOf(context).bottom + 25),
+      child: ViewSafeArea.bottom(
+        minBottom: 25,
       child: Column(
         spacing: 12,
         children: [
@@ -381,6 +383,7 @@ class _CreateFavPageState extends State<CreateFavPage> {
           ),
         ],
       ),
+    ),
     ),
   );
 }

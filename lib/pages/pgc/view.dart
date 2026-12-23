@@ -24,6 +24,8 @@ import 'package:PiliPlus/pages/pgc_index/controller.dart';
 import 'package:PiliPlus/pages/pgc_index/view.dart';
 import 'package:PiliPlus/pages/pgc_index/widgets/pgc_card_v_pgc_index.dart';
 import 'package:PiliPlus/utils/grid.dart';
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart'
+    show FloatingTopBarInset;
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -62,6 +64,9 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
         controller: controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          if (FloatingTopBarInset.of(context) case final topInset
+              when topInset > 0)
+            SliverToBoxAdapter(child: SizedBox(height: topInset)),
           _buildFollow(theme),
           if (controller.showPgcTimeline)
             SliverToBoxAdapter(
@@ -158,7 +163,10 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                                 return Container(
                                   width: Grid.smallCardWidth / 2,
                                   margin: EdgeInsets.only(
-                                    left: Style.safeSpace,
+                                    left: railLeadingSpace(
+                                      context,
+                                      Style.safeSpace,
+                                    ),
                                     right: index == episodes.length - 1
                                         ? Style.safeSpace
                                         : 0,
@@ -193,7 +201,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
     _buildRcmdTitle(theme),
     SliverPadding(
       padding: EdgeInsets.only(
-        left: Style.safeSpace,
+        left: railLeadingSpace(context, Style.safeSpace),
         right: railTrailingSpace(context, Style.safeSpace),
         bottom: 100,
       ),
@@ -229,7 +237,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                           builder: (context) {
                             return Column(
                               children: [
-                                ViewSafeArea(
+                              ViewSafeArea.horizontal(
                                   child: TabBar(
                                     tabs: titles
                                         .map((title) => Tab(text: title))
@@ -382,7 +390,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                   return Container(
                     width: Grid.smallCardWidth / 2,
                     margin: EdgeInsets.only(
-                      left: Style.safeSpace,
+                      left: railLeadingSpace(context, Style.safeSpace),
                       right: index == response.length - 1 ? Style.safeSpace : 0,
                     ),
                     child: PgcCardV(item: response[index]),

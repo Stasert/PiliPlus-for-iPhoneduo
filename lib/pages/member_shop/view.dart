@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/space/space_shop/item.dart';
 import 'package:PiliPlus/pages/member_shop/controller.dart';
@@ -15,7 +16,11 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MemberShop extends StatefulWidget {
-  const MemberShop({super.key, required this.heroTag, required this.mid});
+  const MemberShop({
+    super.key,
+    required this.heroTag,
+    required this.mid,
+  });
 
   final String? heroTag;
   final int mid;
@@ -46,13 +51,10 @@ class _MemberShopState extends State<MemberShop>
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverPadding(
-            padding: EdgeInsets.only(
-              top: 12,
-              left: Style.safeSpace,
-              right: railTrailingSpace(context, Style.safeSpace),
-              bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-            ),
+          ViewSliverSafeArea.bottom(
+            minTop: Style.safeSpace,
+            minLeft: railLeadingSpace(context, Style.safeSpace),
+            minRight: railTrailingSpace(context, Style.safeSpace),
             sliver: Obx(() => _buildBody(_controller.loadingState.value)),
           ),
         ],
@@ -103,10 +105,14 @@ class _MemberShopState extends State<MemberShop>
                     child: FilledButton.tonal(
                       onPressed: () {
                         if (_controller.clickUrl case final clickUrl?) {
-                          final url = Uri.parse(clickUrl)
-                              .queryParameters['url'];
+                          final url = Uri.parse(
+                            clickUrl,
+                          ).queryParameters['url'];
                           if (url case final url?) {
-                            Get.toNamed('/webview', parameters: {'url': url});
+                            Get.toNamed(
+                              '/webview',
+                              parameters: {'url': url},
+                            );
                           }
                         }
                       },
@@ -123,7 +129,10 @@ class _MemberShopState extends State<MemberShop>
         }
         return sliver;
       case Error(:final errMsg):
-        return HttpError(errMsg: errMsg, onReload: _controller.onReload);
+        return HttpError(
+          errMsg: errMsg,
+          onReload: _controller.onReload,
+        );
     }
   }
 }

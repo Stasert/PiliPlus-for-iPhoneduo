@@ -1,4 +1,3 @@
-import 'package:PiliPlus/utils/extension/get_ext.dart';
 // ignore_for_file: constant_identifier_names
 
 import 'dart:async' show StreamSubscription;
@@ -30,6 +29,7 @@ import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/url_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -221,7 +221,11 @@ abstract final class PiliScheme {
             // bilibili://article/40679479?jump_opus=1&jump_opus_type=1&opus_type=article&h5awaken=random
             String? id = uriDigitRegExp.firstMatch(path)?.group(1);
             if (id != null) {
-              ArticlePage.toArticlePage(id: id, type: .read, off: off);
+              ArticlePage.toArticlePage(
+                id: id,
+                type: .read,
+                off: off,
+              );
               return true;
             }
             return false;
@@ -293,7 +297,11 @@ abstract final class PiliScheme {
               caseSensitive: false,
             ).matchAsPrefix(path)?.group(1);
             if (cvid != null) {
-              ArticlePage.toArticlePage(id: cvid, type: .read, off: off);
+              ArticlePage.toArticlePage(
+                id: cvid,
+                type: .read,
+                off: off,
+              );
               return true;
             }
             if ((oid != null || BiliUtils.isDynOrArticle(businessId)) &&
@@ -383,11 +391,8 @@ abstract final class PiliScheme {
             Get.toSafe(
               () => Builder(
                 builder: (context) => SimpleScaffold(
-                  appBar: AppBar(
-                    automaticallyImplyLeading: true,
-                    title: const Text('直播'),
-                  ),
-                  body: const ViewSafeArea(child: LivePage()),
+                  appBar: AppBar(title: const Text('直播')),
+                  body: const ViewSafeArea.horizontal(child: LivePage()),
                 ),
               ),
             );
@@ -396,11 +401,8 @@ abstract final class PiliScheme {
             Get.toSafe(
               () => Builder(
                 builder: (context) => SimpleScaffold(
-                  appBar: AppBar(
-                    automaticallyImplyLeading: true,
-                    title: const Text('排行榜'),
-                  ),
-                  body: const ViewSafeArea(child: RankPage()),
+                  appBar: AppBar(title: const Text('排行榜')),
+                  body: const ViewSafeArea.horizontal(child: RankPage()),
                 ),
               ),
             );
@@ -444,7 +446,11 @@ abstract final class PiliScheme {
         final aid = IdUtils.avRegexExact.matchAsPrefix(path)?.group(1);
         final bvid = IdUtils.bvRegexExact.matchAsPrefix(path)?.group(0);
         if (aid != null || bvid != null) {
-          videoPush(aid != null ? int.parse(aid) : null, bvid, off: off);
+          videoPush(
+            aid != null ? int.parse(aid) : null,
+            bvid,
+            off: off,
+          );
           return true;
         }
         if (!selfHandle) {
@@ -456,6 +462,7 @@ abstract final class PiliScheme {
   }
 
   static const b23_tv = 'b23.tv';
+  static const bili2233_cn = 'bili2233.cn';
   static const bilibili = 'bilibili.com';
   static const bilibili_m = 'm.$bilibili';
   static const bilibili_t = 't.$bilibili';
@@ -481,13 +488,15 @@ abstract final class PiliScheme {
       }
     }
 
-    if (!host.contains(bilibili) && !host.contains(b23_tv)) {
+    late final redirect = host.contains(b23_tv) || host.contains(bili2233_cn);
+
+    if (!host.contains(bilibili) && !redirect) {
       launchURL();
       return false;
     }
 
     // redirect
-    if (host.contains(b23_tv)) {
+    if (redirect) {
       String? redirectUrl = await UrlUtils.parseRedirectUrl(uri.toString());
       if (redirectUrl != null) {
         uri = Uri.parse(redirectUrl);
@@ -529,7 +538,10 @@ abstract final class PiliScheme {
       launchURL();
       return false;
     } else if (host.contains(bilibili_space)) {
-      void toType({required String mid, required String? type}) {
+      void toType({
+        required String mid,
+        required String? type,
+      }) {
         switch (type) {
           case 'follow':
             FollowPage.toFollowPage(mid: mid);
@@ -618,7 +630,11 @@ abstract final class PiliScheme {
       case 'note' || 'note-app':
         String? id = uri.queryParameters['cvid'];
         if (id != null) {
-          ArticlePage.toArticlePage(id: id, type: .read, off: off);
+          ArticlePage.toArticlePage(
+            id: id,
+            type: .read,
+            off: off,
+          );
           return true;
         }
         launchURL();
@@ -719,7 +735,11 @@ abstract final class PiliScheme {
           caseSensitive: false,
         ).firstMatch(path)?.group(1);
         if (id != null) {
-          ArticlePage.toArticlePage(id: id, type: .read, off: off);
+          ArticlePage.toArticlePage(
+            id: id,
+            type: .read,
+            off: off,
+          );
           return true;
         }
         launchURL();
@@ -728,7 +748,10 @@ abstract final class PiliScheme {
         // if (kDebugMode) debugPrint('个人空间');
         String? mid = uriDigitRegExp.firstMatch(path)?.group(1);
         if (mid != null) {
-          PageUtils.toDupNamed('/member?mid=$mid', off: off);
+          PageUtils.toDupNamed(
+            '/member?mid=$mid',
+            off: off,
+          );
           return true;
         }
         launchURL();
@@ -751,7 +774,11 @@ abstract final class PiliScheme {
       case 'topic' || 'topic-detail':
         String? id = uri.queryParameters['topic_id'];
         if (id != null) {
-          PageUtils.toDupNamed('/dynTopic', parameters: {'id': id}, off: off);
+          PageUtils.toDupNamed(
+            '/dynTopic',
+            parameters: {'id': id},
+            off: off,
+          );
           return true;
         }
         launchURL();
@@ -853,7 +880,11 @@ abstract final class PiliScheme {
       default:
         final res = IdUtils.matchAvorBv(input: area?.split('?').first);
         if (res.isNotEmpty) {
-          videoPush(res.av, res.bv, off: off);
+          videoPush(
+            res.av,
+            res.bv,
+            off: off,
+          );
           return true;
         }
         launchURL();
@@ -879,10 +910,17 @@ abstract final class PiliScheme {
     return false;
   }
 
-  static void _toWebview(String url, bool off, Map? parameters) {
+  static void _toWebview(
+    String url,
+    bool off,
+    Map? parameters,
+  ) {
     PageUtils.toDupNamed(
       '/webview',
-      parameters: {'url': url, ...?parameters},
+      parameters: {
+        'url': url,
+        ...?parameters,
+      },
       off: off,
     );
   }

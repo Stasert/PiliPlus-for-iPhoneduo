@@ -1,6 +1,8 @@
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/sub/sub/list.dart';
 import 'package:PiliPlus/models_new/sub/sub_detail/data.dart';
@@ -28,7 +30,11 @@ class SubDetailPage extends StatefulWidget {
   }) {
     return Get.toNamed(
       '/subDetail',
-      arguments: {'id': id, 'subInfo': subInfo, 'heroTag': heroTag},
+      arguments: {
+        'id': id,
+        'subInfo': subInfo,
+        'heroTag': heroTag,
+      },
     );
   }
 }
@@ -39,6 +45,7 @@ class _SubDetailPageState extends State<SubDetailPage>
         PageOrderBtnMixin<SubDetailPage, SubDetailData, SubDetailItemModel> {
   @override
   late final SubDetailController controller;
+  late ThemeData theme;
 
   @override
   void initState() {
@@ -50,9 +57,14 @@ class _SubDetailPageState extends State<SubDetailPage>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    theme = Theme.of(context);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final padding = MediaQuery.viewPaddingOf(context);
     return Material(
       color: theme.colorScheme.surface,
       child: refreshIndicator(
@@ -61,15 +73,12 @@ class _SubDetailPageState extends State<SubDetailPage>
           controller: controller.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            _appBar(theme, padding),
-            SliverPadding(
-              padding: EdgeInsets.only(
-                top: 7,
-                left: padding.left,
-                right: padding.right,
-                bottom: padding.bottom + 100,
+            _appBar(),
+            ViewSliverSafeArea.all(
+              minTop: 7,
+              sliver: Obx(
+                () => _buildBody(controller.loadingState.value),
               ),
-              sliver: Obx(() => _buildBody(controller.loadingState.value)),
             ),
           ],
         ),
@@ -88,7 +97,9 @@ class _SubDetailPageState extends State<SubDetailPage>
                   if (index == response.length - 1) {
                     controller.onLoadMore();
                   }
-                  return SubVideoCardH(videoItem: response[index]);
+                  return SubVideoCardH(
+                    videoItem: response[index],
+                  );
                 },
                 itemCount: response.length,
               )
@@ -100,28 +111,33 @@ class _SubDetailPageState extends State<SubDetailPage>
     };
   }
 
-  Widget _appBar(ThemeData theme, EdgeInsets padding) {
+  Widget _appBar() {
     final info = controller.subInfo;
-    if (info != null) return _buildAppBar(theme, padding, info);
+    if (info != null) return _buildAppBar(info);
     return Obx(() {
       return switch (controller.loadingState.value) {
-        Loading() || Error() => SliverAppBar(
-          automaticallyImplyLeading: true,
-        ),
-        Success() => _buildAppBar(theme, padding, controller.subInfo!),
+        Loading() || Error() => const SliverAppBar(),
+        Success() => _buildAppBar(controller.subInfo!),
       };
     });
   }
 
-  Widget _buildAppBar(ThemeData theme, EdgeInsets padding, SubItemModel info) {
+  Widget _buildAppBar(SubItemModel info) {
     final style = TextStyle(
       height: 1,
       fontSize: 12.5,
       color: theme.colorScheme.outline,
     );
-    Widget cover = NetworkImgLayer(width: 176, height: 110, src: info.cover);
+    Widget cover = NetworkImgLayer(
+      width: 176,
+      height: 110,
+      src: info.cover,
+    );
     if (controller.heroTag != null) {
-      cover = Hero(tag: controller.heroTag!, child: cover);
+      cover = Hero(
+        tag: controller.heroTag!,
+        child: cover,
+      );
     }
     return SliverAppBar.medium(
       expandedHeight: kToolbarHeight + 132,
@@ -135,11 +151,14 @@ class _SubDetailPageState extends State<SubDetailPage>
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.titleMedium,
           ),
-          Text('共${info.mediaCount}条视频', style: theme.textTheme.labelMedium),
+          Text(
+            '共${info.mediaCount}条视频',
+            style: theme.textTheme.labelMedium,
+          ),
         ],
       ),
       flexibleSpace: FlexibleSpaceBar(
-        background: Container(
+        background: DecoratedBox(
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
@@ -147,54 +166,59 @@ class _SubDetailPageState extends State<SubDetailPage>
               ),
             ),
           ),
-          padding: EdgeInsets.only(
-            top:
+          child: ViewSafeArea.only(
+            left: true,
+            minLeft: 12,
+            // 和标题栏对齐：iPhone Duo 展开竖屏时标题栏在状态栏那一行里
+            minTop:
                 kToolbarHeight +
-                IOSNativeTabBar.appBarTop(context, safeTop: padding.top) +
+                IOSNativeTabBar.appBarTop(
+                  context,
+                  safeTop: MediaQuery.viewPaddingOf(context).top,
+                ) +
                 10,
-            left: 12 + padding.left,
-            right: 12,
-            bottom: 12,
-          ),
-          child: Row(
-            spacing: 12,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              cover,
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        info.title!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
+            minRight: 12,
+            minBottom: 12,
+            child: Row(
+              spacing: 12,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                cover,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          info.title!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
-                    ),
-                    GestureDetector(
-                      onTap: () =>
-                          Get.toNamed('/member?mid=${info.upper!.mid}'),
-                      child: Text(
-                        info.upper!.name!,
-                        style: TextStyle(color: theme.colorScheme.primary),
+                      GestureDetector(
+                        onTap: () =>
+                            Get.toNamed('/member?mid=${info.upper!.mid}'),
+                        child: Text(
+                          info.upper!.name!,
+                          style: TextStyle(color: theme.colorScheme.primary),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text('共${info.mediaCount}条视频', style: style),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${NumUtils.numFormat(info.viewCount ?? info.cntInfo?.play)}次播放',
-                      style: style,
-                    ),
-                  ],
+                      const SizedBox(height: 4),
+                      Text('共${info.mediaCount}条视频', style: style),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${NumUtils.numFormat(info.viewCount ?? info.cntInfo?.play)}次播放',
+                        style: style,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

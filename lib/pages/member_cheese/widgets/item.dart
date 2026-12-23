@@ -11,7 +11,11 @@ import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MemberCheeseItem extends StatelessWidget {
-  const MemberCheeseItem({super.key, required this.item, this.onRemove});
+  const MemberCheeseItem({
+    super.key,
+    required this.item,
+    this.onRemove,
+  });
 
   final SpaceCheeseItem item;
   final VoidCallback? onRemove;
@@ -23,7 +27,11 @@ class MemberCheeseItem extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(item.title!, maxLines: 2, overflow: TextOverflow.ellipsis),
+        Text(
+          item.title!,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
         if (item.status != null) ...[
           const SizedBox(height: 6),
           Text(
@@ -38,7 +46,10 @@ class MemberCheeseItem extends StatelessWidget {
           const Spacer(),
           Text(
             '收藏于${DateFormatUtils.dateFormat(int.parse(item.ctime!))}',
-            style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
+            style: TextStyle(
+              fontSize: 12,
+              color: theme.colorScheme.outline,
+            ),
           ),
         ],
       ],
@@ -61,7 +72,28 @@ class MemberCheeseItem extends StatelessWidget {
         ],
       );
     }
+
     void onLongPress() => imageSaveDialog(title: item.title, cover: item.cover);
+
+    Widget cover = NetworkImgLayer(
+      width: 160,
+      height: 100,
+      src: item.cover,
+    );
+    if (item.marks?.isNotEmpty == true) {
+      cover = Stack(
+        clipBehavior: Clip.none,
+        children: [
+          cover,
+          PBadge(
+            right: 6,
+            top: 6,
+            text: item.marks!.join('|'),
+          ),
+        ],
+      );
+    }
+
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -70,37 +102,16 @@ class MemberCheeseItem extends StatelessWidget {
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            Style.safeSpace,
+            railLeadingSpace(context, Style.safeSpace),
             5,
             railTrailingSpace(context, Style.safeSpace),
             5,
           ),
           child: Row(
+            spacing: 10,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AspectRatio(
-                aspectRatio: Style.aspectRatio,
-                child: LayoutBuilder(
-                  builder: (context, boxConstraints) {
-                    Widget child = NetworkImgLayer(
-                      src: item.cover,
-                      width: boxConstraints.maxWidth,
-                      height: boxConstraints.maxHeight,
-                    );
-                    if (item.marks?.isNotEmpty == true) {
-                      return Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          child,
-                          PBadge(right: 6, top: 6, text: item.marks!.join('|')),
-                        ],
-                      );
-                    }
-                    return child;
-                  },
-                ),
-              ),
-              const SizedBox(width: 10),
+              cover,
               Expanded(child: child),
             ],
           ),

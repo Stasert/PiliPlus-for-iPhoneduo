@@ -1,16 +1,16 @@
 import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:PiliPlus/utils/ios/foldable_helper.dart';
-
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
-import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/extra_hittest_stack.dart';
+import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/models_new/live/live_superchat/item.dart';
 import 'package:PiliPlus/pages/live_room/superchat/superchat_card.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
+import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -52,7 +52,7 @@ class _FullScreenScState extends State<FullScreenSc> {
       if (IOSFoldableHelper.isIPhone) {
         IOSNativeTabBar.setFullScreen(false);
         IOSFoldableHelper.applyOrientation();
-      } else if (Pref.horizontalScreen) {
+      } else if (GlobalData().horizontalScreen) {
         fullMode();
       } else {
         portraitUpMode();
@@ -109,14 +109,16 @@ class _FullScreenScState extends State<FullScreenSc> {
   Widget build(BuildContext context) {
     return SimpleScaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: true,
         title: Row(
           children: [
             const Text('全屏 SuperChat 设置'),
             Transform.scale(
               scale: 0.8,
               alignment: .centerRight,
-              child: Switch(value: _enable, onChanged: _onEnableChanged),
+              child: Switch(
+                value: _enable,
+                onChanged: _onEnableChanged,
+              ),
             ),
           ],
         ),
@@ -216,7 +218,10 @@ class _FullScreenScState extends State<FullScreenSc> {
           SizedBox(
             width: _width,
             child: IgnorePointer(
-              child: SuperChatCard(item: _randomSC, persistentSC: true),
+              child: SuperChatCard(
+                item: _randomSC,
+                persistentSC: true,
+              ),
             ),
           ),
           Positioned(

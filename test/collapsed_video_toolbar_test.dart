@@ -1,6 +1,6 @@
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/simple_app_bar.dart';
-import 'package:PiliPlus/common/widgets/sliver/video_header.dart';
+import 'package:PiliPlus/pages/video/widgets/video_header.dart';
 import 'package:PiliPlus/pages/video/widgets/collapsed_video_toolbar.dart';
 import 'package:PiliPlus/pages/video/widgets/video_detail_body_insets.dart';
 import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
@@ -46,10 +46,11 @@ void main() {
                     controller: scroll,
                     slivers: [
                       VideoHeader(
-                        minExtent: kToolbarHeight,
-                        maxExtent: 400,
-                        minVideoHeight: 262,
-                        onScrollRatioChanged: (_) {},
+                        isVertical: true,
+                        isFullScreen: false,
+                        padding: MediaQuery.viewPaddingOf(context),
+                        maxHeightLimit: 400,
+                        callback: (_, _, _) {},
                         child: Stack(
                           children: [
                             const SizedBox(
@@ -87,12 +88,12 @@ void main() {
         scroll.jumpTo(344);
         await tester.pump();
         final rect = tester.getRect(find.byKey(more));
-        expect(rect.right, closeTo(466 - 76 / scale, 0.001));
-        expect((466 - 72 / scale - rect.right) * scale, closeTo(4, 0.001));
+        expect(rect.right, closeTo(466 - 84 / scale, 0.001));
+        expect((466 - 72 / scale - rect.right) * scale, closeTo(12, 0.001));
         expect(rect.top, closeTo(12 / scale + 11, 0.001));
         expect(
           tester.getCenter(find.byKey(title)).dx,
-          closeTo((466 - 76 / scale) / 2, 0.001),
+          closeTo((466 - 84 / scale) / 2, 0.001),
         );
         expect(tester.getSize(find.byKey(video)).width, 466);
         await tester.tap(find.byKey(more));
@@ -128,14 +129,14 @@ void main() {
       );
       await render(false);
       final element = tester.element(find.byKey(more));
-      expect(tester.getRect(find.byKey(more)).right, 800 - 76);
+      expect(tester.getRect(find.byKey(more)).right, 800 - 84);
       IOSNativeTabBar.playerFullScreen.value = true;
       await render(true);
       expect(tester.getRect(find.byKey(more)).right, 800);
       expect(tester.element(find.byKey(more)), same(element));
       IOSNativeTabBar.playerFullScreen.value = false;
       await render(false);
-      expect(tester.getRect(find.byKey(more)).right, 800 - 76);
+      expect(tester.getRect(find.byKey(more)).right, 800 - 84);
       expect(tester.element(find.byKey(more)), same(element));
     },
   );

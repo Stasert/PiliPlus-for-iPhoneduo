@@ -6,6 +6,8 @@ import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/upower_rank/rank_info.dart';
@@ -15,7 +17,10 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide ListTile;
 
 class UpowerRankPage extends StatefulWidget {
-  const UpowerRankPage({super.key, this.privilegeType});
+  const UpowerRankPage({
+    super.key,
+    this.privilegeType,
+  });
 
   final int? privilegeType;
 
@@ -29,7 +34,11 @@ class UpowerRankPage extends StatefulWidget {
   }) {
     return Get.toNamed(
       '/upowerRank',
-      arguments: {'mid': mid, 'name': name, 'count': count},
+      arguments: {
+        'mid': mid,
+        'name': name,
+        'count': count,
+      },
     );
   }
 }
@@ -51,7 +60,10 @@ class _UpowerRankPageState extends State<UpowerRankPage>
       _count = params['count'];
     }
     _controller = Get.put(
-      UpowerRankController(privilegeType: widget.privilegeType, upMid: _upMid),
+      UpowerRankController(
+        privilegeType: widget.privilegeType,
+        upMid: _upMid,
+      ),
       tag: '$_upMid${widget.privilegeType}',
     );
   }
@@ -60,15 +72,13 @@ class _UpowerRankPageState extends State<UpowerRankPage>
   Widget build(BuildContext context) {
     super.build(context);
     final theme = Theme.of(context);
-    final padding = MediaQuery.viewPaddingOf(context);
     final child = refreshIndicator(
       onRefresh: _controller.onRefresh,
       child: CustomScrollView(
         controller: _controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverPadding(
-            padding: EdgeInsets.only(bottom: padding.bottom + 100),
+          ViewSliverSafeArea.bottom(
             sliver: Obx(
               () => _buildBody(theme, _controller.loadingState.value),
             ),
@@ -79,7 +89,6 @@ class _UpowerRankPageState extends State<UpowerRankPage>
     if (widget.privilegeType == null) {
       return SimpleScaffold(
         appBar: AppBar(
-          automaticallyImplyLeading: true,
           title: Text('$_name的充电排行榜${_count == null ? '' : '($_count)'}'),
           actions: [
             TextButton(
@@ -96,64 +105,67 @@ class _UpowerRankPageState extends State<UpowerRankPage>
             const SizedBox(width: 12),
           ],
         ),
-        body: Padding(
-          padding: EdgeInsets.only(left: padding.left, right: padding.right),
-          child: Obx(() {
-            final tabs = _controller.tabs.value;
-            return tabs != null
-                ? DefaultTabController(
-                    length: tabs.length,
-                    child: Builder(
-                      builder: (context) {
-                        return Column(
-                          children: [
-                            TabBar(
-                              isScrollable: true,
-                              tabAlignment: TabAlignment.start,
-                              tabs: tabs
-                                  .map(
-                                    (e) => Tab(
-                                      text: '${e.name!}(${e.memberTotal ?? 0})',
-                                    ),
-                                  )
-                                  .toList(),
-                              onTap: (index) {
-                                if (!DefaultTabController.of(context)
-                                    .indexIsChanging) {
-                                  try {
-                                    if (index == 0) {
-                                      _controller.animateToTop();
-                                    } else {
-                                      Get.find<UpowerRankController>(
-                                        tag:
-                                            '$_upMid${tabs[index].privilegeType}',
-                                      ).animateToTop();
-                                    }
-                                  } catch (_) {}
-                                }
-                              },
-                            ),
-                            Expanded(
-                              child: tabBarView(
-                                children: [
-                                  KeepAliveWrapper(child: child),
-                                  ...tabs
-                                      .skip(1)
-                                      .map(
-                                        (e) => UpowerRankPage(
-                                          privilegeType: e.privilegeType,
-                                        ),
+        body: ViewSafeArea.horizontal(
+          child: Obx(
+            () {
+              final tabs = _controller.tabs.value;
+              return tabs != null
+                  ? DefaultTabController(
+                      length: tabs.length,
+                      child: Builder(
+                        builder: (context) {
+                          return Column(
+                            children: [
+                              TabBar(
+                                isScrollable: true,
+                                tabAlignment: TabAlignment.start,
+                                tabs: tabs
+                                    .map(
+                                      (e) => Tab(
+                                        text:
+                                            '${e.name!}(${e.memberTotal ?? 0})',
                                       ),
-                                ],
+                                    )
+                                    .toList(),
+                                onTap: (index) {
+                                  if (!DefaultTabController.of(
+                                    context,
+                                  ).indexIsChanging) {
+                                    try {
+                                      if (index == 0) {
+                                        _controller.animateToTop();
+                                      } else {
+                                        Get.find<UpowerRankController>(
+                                          tag:
+                                              '$_upMid${tabs[index].privilegeType}',
+                                        ).animateToTop();
+                                      }
+                                    } catch (_) {}
+                                  }
+                                },
                               ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  )
-                : child;
-          }),
+                              Expanded(
+                                child: tabBarView(
+                                  children: [
+                                    KeepAliveWrapper(child: child),
+                                    ...tabs
+                                        .skip(1)
+                                        .map(
+                                          (e) => UpowerRankPage(
+                                            privilegeType: e.privilegeType,
+                                          ),
+                                        ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    )
+                  : child;
+            },
+          ),
         ).constraintWidth(),
       );
     } else {

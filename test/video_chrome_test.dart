@@ -1,4 +1,4 @@
-import 'package:PiliPlus/common/widgets/sliver/video_header.dart';
+import 'package:PiliPlus/pages/video/widgets/video_header.dart';
 import 'package:PiliPlus/utils/ios/native_page_actions.dart';
 import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -105,10 +105,11 @@ void main() {
             controller: scroll,
             slivers: [
               VideoHeader(
-                minExtent: kToolbarHeight,
-                maxExtent: 400,
-                minVideoHeight: 262,
-                onScrollRatioChanged: (_) {},
+                isVertical: true,
+                isFullScreen: false,
+                padding: EdgeInsets.zero,
+                maxHeightLimit: 400,
+                callback: (_, _, _) {},
                 onCollapsedChanged: (value) {
                   transitions.add(value);
                   collapsed = value;

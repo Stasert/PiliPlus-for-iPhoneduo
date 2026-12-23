@@ -41,7 +41,7 @@ void main() {
 
   test('margin validates imported settings and leaves ordinary devices/fullscreen unchanged', () {
     for (final value in [null, '12', double.nan, double.infinity]) {
-      expect(RailSpacing.normalizeClearance(value), 4);
+      expect(RailSpacing.normalizeClearance(value), 12);
     }
     expect(RailSpacing.normalizeClearance(-5), 0);
     expect(RailSpacing.normalizeClearance(100), 32);
@@ -85,7 +85,7 @@ void main() {
       final state = tester.state(find.byType(RcmdPage));
       double rightEdge() =>
           tester.getRect(find.byType(VideoCardVSkeleton).at(1)).right;
-      expect(rightEdge(), closeTo(466 - 72 - 4, .001));
+      expect(rightEdge(), closeTo(466 - 72 - 12, .001));
       controller.scrollController.jumpTo(25);
       await tester.pump();
       for (final margin in [0.0, 12.0, 32.0, 4.0]) {

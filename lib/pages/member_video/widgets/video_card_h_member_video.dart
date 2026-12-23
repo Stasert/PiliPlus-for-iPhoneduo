@@ -76,27 +76,22 @@ class VideoCardHMemberVideo extends StatelessWidget {
                 },
             child: Padding(
               padding: EdgeInsets.fromLTRB(
-                Style.safeSpace,
+                railLeadingSpace(context, Style.safeSpace),
                 5,
                 railTrailingSpace(context, Style.safeSpace),
                 5,
               ),
               child: Row(
+                spacing: 10,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  AspectRatio(
-                    aspectRatio: Style.aspectRatio,
-                    child: LayoutBuilder(
-                      builder: (context, boxConstraints) {
-                        final double maxWidth = boxConstraints.maxWidth;
-                        final double maxHeight = boxConstraints.maxHeight;
-                        return Stack(
+                  Stack(
                           clipBehavior: Clip.none,
                           children: [
                             NetworkImgLayer(
+                        width: 160,
+                        height: 100,
                               src: videoItem.cover,
-                              width: maxWidth,
-                              height: maxHeight,
                             ),
                             if (fromViewAid == videoItem.param)
                               const Positioned.fill(
@@ -138,9 +133,8 @@ class VideoCardHMemberVideo extends StatelessWidget {
                                       bottom: 0,
                                       child: VideoProgressIndicator(
                                         color: theme.colorScheme.primary,
-                                        backgroundColor: theme
-                                            .colorScheme
-                                            .secondaryContainer,
+                                  backgroundColor:
+                                      theme.colorScheme.secondaryContainer,
                                         progress:
                                             videoItem.history!.progress! /
                                             videoItem.history!.duration!,
@@ -186,11 +180,7 @@ class VideoCardHMemberVideo extends StatelessWidget {
                                 type: PBadgeType.gray,
                               ),
                           ],
-                        );
-                      },
                     ),
-                  ),
-                  const SizedBox(width: 10),
                   content(context, theme),
                 ],
               ),

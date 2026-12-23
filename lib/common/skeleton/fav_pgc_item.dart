@@ -12,7 +12,7 @@ class FavPgcItemSkeleton extends StatelessWidget {
     return Skeleton(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
-          Style.safeSpace,
+          railLeadingSpace(context, Style.safeSpace),
           5,
           railTrailingSpace(context, Style.safeSpace),
           5,
@@ -22,17 +22,11 @@ class FavPgcItemSkeleton extends StatelessWidget {
           children: [
             AspectRatio(
               aspectRatio: 3 / 4,
-              child: LayoutBuilder(
-                builder: (context, boxConstraints) {
-                  return Container(
+              child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: color,
                       borderRadius: const BorderRadius.all(Radius.circular(4)),
                     ),
-                    width: boxConstraints.maxWidth,
-                    height: boxConstraints.maxHeight,
-                  );
-                },
               ),
             ),
             const SizedBox(width: 10),

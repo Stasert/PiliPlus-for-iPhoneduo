@@ -2,6 +2,7 @@ import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/grpc/bilibili/app/im/v1.pb.dart'
     show IMSettingType, Setting;
 import 'package:PiliPlus/http/loading_state.dart';
@@ -164,10 +165,10 @@ class _WhisperSettingsPageState extends State<WhisperSettingsPage> {
         return Builder(
           builder: (context) {
             final keys = response.keys.toList()..sort();
-            return ListView.separated(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-              ),
+            return CustomScrollView(
+              slivers: [
+                ViewSliverSafeArea.bottom(
+                  sliver: SliverList.separated(
               itemCount: keys.length,
               itemBuilder: (context, index) {
                 final key = keys[index];
@@ -175,10 +176,14 @@ class _WhisperSettingsPageState extends State<WhisperSettingsPage> {
                 return ImSettingsItem(
                   item: item,
                   onSet: () => onSet(key, response, item),
-                  onRedirect: () => onRedirect(theme, key, response, item),
+                        onRedirect: () =>
+                            onRedirect(theme, key, response, item),
                 );
               },
               separatorBuilder: (context, index) => divider,
+                  ),
+                ),
+              ],
             );
           },
         );

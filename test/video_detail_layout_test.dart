@@ -36,7 +36,7 @@ void main() {
         ),
       );
       final state = tester.state(find.byKey(const Key('player')));
-      expect(observed.viewPadding.right, 76);
+      expect(observed.viewPadding.right, 84);
       IOSNativeTabBar.playerFullScreen.value = true;
       await tester.pump();
       expect(observed.padding.right, 0);
@@ -45,7 +45,7 @@ void main() {
       expect(tester.state(find.byKey(const Key('player'))), same(state));
       IOSNativeTabBar.playerFullScreen.value = false;
       await tester.pump();
-      expect(observed.viewPadding.right, 76);
+      expect(observed.viewPadding.right, 84);
     },
   );
   testWidgets(
@@ -90,8 +90,8 @@ void main() {
       final contentRight = tester
           .getRect(find.byKey(const Key('compact-content')))
           .right;
-      expect(contentRight, 724);
-      expect(800 - 72 - contentRight, 4);
+      expect(contentRight, 716);
+      expect(800 - 72 - contentRight, 12);
       expect(
         observed.viewPadding.right,
         0,
@@ -104,7 +104,7 @@ void main() {
         await render(scale);
         expect(
           tester.getRect(find.byKey(const Key('compact-content'))).right,
-          closeTo(800 - 76 / scale, 0.001),
+          closeTo(800 - 84 / scale, 0.001),
         );
         expect(observed.viewPadding.right, 0);
       }
@@ -138,7 +138,7 @@ void main() {
                 Expanded(
                   child: VideoDetailBodyInsets(
                     extendRight: false,
-                    child: ViewSafeArea(
+                    child: ViewSafeArea.horizontal(
                       child: SizedBox.expand(key: Key('details')),
                     ),
                   ),
@@ -327,7 +327,7 @@ void main() {
               ),
               child: VideoDetailBodyInsets(
                 extendRight: false,
-                child: ViewSafeArea(
+                child: ViewSafeArea.horizontal(
                   child: Builder(
                     builder: (context) {
                       remaining = MediaQuery.viewPaddingOf(context);

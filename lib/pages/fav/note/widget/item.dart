@@ -46,7 +46,7 @@ class FavNoteItem extends StatelessWidget {
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            Style.safeSpace,
+            railLeadingSpace(context, Style.safeSpace),
             5,
             railTrailingSpace(context, Style.safeSpace),
             5,
@@ -56,25 +56,18 @@ class FavNoteItem extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (item.pic?.isNotEmpty == true)
-                AspectRatio(
-                  aspectRatio: Style.aspectRatio,
-                  child: LayoutBuilder(
-                    builder: (context, boxConstraints) {
-                      return Stack(
+                Stack(
                         clipBehavior: Clip.none,
                         children: [
                           NetworkImgLayer(
+                      width: 160,
+                      height: 100,
                             src: item.pic,
-                            width: boxConstraints.maxWidth,
-                            height: boxConstraints.maxHeight,
                           ),
                           Positioned.fill(
                             child: selectMask(colorScheme, item.checked),
                           ),
                         ],
-                      );
-                    },
-                  ),
                 ),
               Expanded(
                 child: Column(

@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart'
     show m3eLoading;
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/fav/fav_topic/topic_item.dart';
 import 'package:PiliPlus/pages/fav/topic/controller.dart';
@@ -38,13 +39,10 @@ class _FavTopicPageState extends State<FavTopicPage>
         controller: _controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverPadding(
-            padding: EdgeInsets.only(
-              left: Style.safeSpace,
-              right: railTrailingSpace(context, Style.safeSpace),
-              top: Style.safeSpace,
-              bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-            ),
+          ViewSliverSafeArea.bottom(
+            minLeft: railLeadingSpace(context, Style.safeSpace),
+            minRight: railTrailingSpace(context, Style.safeSpace),
+            minTop: Style.safeSpace,
             sliver: Obx(
               () => _buildBody(theme, _controller.loadingState.value),
             ),
@@ -67,7 +65,10 @@ class _FavTopicPageState extends State<FavTopicPage>
   ) {
     return switch (loadingState) {
       Loading() => const SliverToBoxAdapter(
-        child: SizedBox(height: 125, child: m3eLoading),
+        child: SizedBox(
+          height: 125,
+          child: m3eLoading,
+        ),
       ),
       Success(:final response) =>
         response != null && response.isNotEmpty
@@ -100,7 +101,9 @@ class _FavTopicPageState extends State<FavTopicPage>
                       onSecondaryTap: PlatformUtils.isMobile
                           ? null
                           : onLongPress,
-                      borderRadius: const BorderRadius.all(Radius.circular(6)),
+                      borderRadius: const BorderRadius.all(
+                        Radius.circular(6),
+                      ),
                       child: Container(
                         alignment: Alignment.centerLeft,
                         padding: const EdgeInsets.symmetric(

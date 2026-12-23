@@ -169,15 +169,19 @@ void main() {
       'the actual player builds before initialization and during teardown (live=$isLive)',
       (tester) async {
         controller.isLive = isLive;
+        final toolbarAnimCtr = AnimationController(
+          vsync: const TestVSync(),
+          duration: const Duration(milliseconds: 100),
+        );
+        addTearDown(toolbarAnimCtr.dispose);
         await tester.pumpWidget(
           MaterialApp(
             home: SizedBox(
               width: 320,
               height: 180,
               child: PLVideoPlayer(
-                maxWidth: 320,
-                maxHeight: 180,
                 plPlayerController: controller,
+                toolbarAnimCtr: toolbarAnimCtr,
                 headerControl: const SizedBox.shrink(),
                 bottomControl: const SizedBox.shrink(),
               ),

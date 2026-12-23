@@ -39,11 +39,19 @@ class MainController extends GetxController
   RxBool? showBottomBar;
   late final bool hideBottomBar;
   late final barHideType = Pref.barHideType;
-  bool useBottomNav = true;
   // iPhone Duo：导航放在右侧系统状态栏中
   bool useStatusBarNav = false;
   // iOS 26+ iPhone：主导航由系统液态玻璃标签栏绘制
   bool useNativeTabBar = false;
+  bool isPortrait = true;
+
+  /// 页面是否按手机布局显示（首页顶部的搜索栏和头像等）。系统标签栏、竖状态栏或
+  /// 右侧竖栏设备接管导航时始终为真；否则开了侧边栏或横屏时为假
+  bool get useBottomNav =>
+      useNativeTabBar ||
+      useStatusBarNav ||
+      IOSNativeTabBar.rightRailDevice.value ||
+      (!useSideBar && isPortrait);
   final homeToolsPlacement = ValueNotifier(HomeToolsPlacement.top);
 
   /// iPhone Duo 展开竖屏：状态栏在顶部右侧，首页把头像、搜索和消息放进状态栏
@@ -305,7 +313,7 @@ class MainController extends GetxController
     } else {
       Get.toSafe(
         const Material(
-          child: ViewSafeArea(top: true, child: MinePage(showBackBtn: true)),
+          child: ViewSafeArea.horizontal(top: true, child: MinePage(showBackBtn: true)),
         ),
       );
     }
@@ -319,7 +327,7 @@ class MainController extends GetxController
       selectedIndex.value = value;
       if (mainTabBarView) {
         controller.animateTo(value);
-      } else {
+      } else if ((controller as PageController).hasClients) {
         controller.jumpToPage(value);
       }
       if (currentNav == NavigationBarType.home) {

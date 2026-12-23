@@ -55,7 +55,7 @@ class HistoryItem extends StatelessWidget {
           children: [
             Padding(
               padding: EdgeInsets.fromLTRB(
-                Style.safeSpace,
+                railLeadingSpace(context, Style.safeSpace),
                 5,
                 railTrailingSpace(context, Style.safeSpace),
                 5,
@@ -63,21 +63,15 @@ class HistoryItem extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  AspectRatio(
-                    aspectRatio: Style.aspectRatio,
-                    child: LayoutBuilder(
-                      builder: (context, boxConstraints) {
-                        double maxWidth = boxConstraints.maxWidth;
-                        double maxHeight = boxConstraints.maxHeight;
-                        return Stack(
+                  Stack(
                           clipBehavior: Clip.none,
                           children: [
                             NetworkImgLayer(
+                        width: 160,
+                        height: 100,
                               src: item.cover?.isNotEmpty == true
                                   ? item.cover
                                   : item.covers?.firstOrNull ?? '',
-                              width: maxWidth,
-                              height: maxHeight,
                             ),
                             ?item.label,
                             if (hasDuration)
@@ -89,9 +83,6 @@ class HistoryItem extends StatelessWidget {
                               ),
                             ),
                           ],
-                        );
-                      },
-                    ),
                   ),
                   const SizedBox(width: 10),
                   content(theme),

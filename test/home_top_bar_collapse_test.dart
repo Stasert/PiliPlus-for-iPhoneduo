@@ -24,7 +24,7 @@ class _Main extends MainController {
   // Skip startup network requests in this layout-only fixture.
   // ignore: must_call_super
   void onInit() {
-    useBottomNav = true;
+    isPortrait = true;
     hideBottomBar = false;
     controller = PageController();
   }
@@ -140,7 +140,7 @@ void main() {
 
   for (final mode in BarHideType.values) {
     testWidgets(
-      'actual rail home sections collapse and return in ${mode.name} mode without losing page state',
+      'rail home sections stay fixed (no scroll-to-collapse) in ${mode.name} mode',
       (tester) async {
         final main = await pumpHome(tester, mode);
         final state = tester.state(find.byType(RcmdPage));
@@ -148,17 +148,10 @@ void main() {
         final top = tester.getTopLeft(getFeed()).dy;
         expect(top, 44);
         await drag(tester, const Offset(0, -240));
-        expect(tester.getTopLeft(getFeed()).dy, closeTo(0, .01));
+        expect(tester.getTopLeft(getFeed()).dy, closeTo(top, .01));
         expect(tester.state(find.byType(RcmdPage)), same(state));
         expect(tabController.index, 0);
-        final hiddenOffset = main.barOffset?.value;
-        final hiddenVisible = Get.find<HomeController>().showTopBar?.value;
-        await drag(tester, const Offset(-240, 0));
-        expect(main.barOffset?.value, hiddenOffset);
-        expect(Get.find<HomeController>().showTopBar?.value, hiddenVisible);
-        tabController.index = 0;
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
+        expect(main.barOffset?.value ?? 0, 0);
         await drag(tester, const Offset(0, 200));
         expect(tester.getTopLeft(getFeed()).dy, closeTo(top, .01));
         expect(tester.state(find.byType(RcmdPage)), same(state));
@@ -181,26 +174,14 @@ void main() {
   for (final mode in BarHideType.values) {
     for (final scale in [0.8, 1.0, 1.3]) {
       testWidgets(
-        'normalized home top inset collapses with sections in ${mode.name} at scale $scale',
+        'normalized home top inset stays fixed on scroll in ${mode.name} at scale $scale',
         (tester) async {
           await pumpHome(tester, mode, nativeTop: 12, scale: scale);
           final state = tester.state(find.byType(RcmdPage));
           final visibleTop = tester.getTopLeft(getFeed()).dy;
           expect(visibleTop, closeTo(44 + 12 / scale, .01));
           await drag(tester, const Offset(0, -240));
-          expect(tester.getTopLeft(getFeed()).dy, closeTo(0, .01));
-          // The feed must also remain hittable at the window's first pixel,
-          // not merely be laid out there beneath a stationary clip/inset.
-          final scrollable = find
-              .descendant(
-                of: getFeed(),
-                matching: find.byType(Scrollable),
-              )
-              .first;
-          expect(
-            scrollable.hitTestable(at: const Alignment(0, -0.999)),
-            findsOneWidget,
-          );
+          expect(tester.getTopLeft(getFeed()).dy, closeTo(visibleTop, .01));
           expect(tester.state(find.byType(RcmdPage)), same(state));
           await drag(tester, const Offset(0, 200));
           expect(tester.getTopLeft(getFeed()).dy, closeTo(visibleTop, .01));

@@ -1,5 +1,4 @@
 import 'package:PiliPlus/common/widgets/rail_page_view.dart';
-import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
@@ -13,7 +12,10 @@ import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/hot/controller.dart';
 import 'package:PiliPlus/pages/rank/view.dart';
 import 'package:PiliPlus/utils/grid.dart';
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart'
+    show FloatingTopBarInset;
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -43,8 +45,16 @@ class _HotPageState extends State<HotPage>
         spacing: 4,
         mainAxisSize: MainAxisSize.min,
         children: [
-          NetworkImgLayer(width: 35, height: 35, type: .emote, src: iconUrl),
-          Text(title, style: const TextStyle(fontSize: 12)),
+          NetworkImgLayer(
+            width: 35,
+            height: 35,
+            type: .emote,
+            src: iconUrl,
+          ),
+          Text(
+            title,
+            style: const TextStyle(fontSize: 12),
+          ),
         ],
       ),
     );
@@ -60,6 +70,9 @@ class _HotPageState extends State<HotPage>
         physics: const AlwaysScrollableScrollPhysics(),
         controller: controller.scrollController,
         slivers: [
+          if (FloatingTopBarInset.of(context) case final topInset
+              when topInset > 0)
+            SliverToBoxAdapter(child: SizedBox(height: topInset)),
           if (Pref.showHotRcmd)
             SliverToBoxAdapter(
               child: Padding(
@@ -85,11 +98,10 @@ class _HotPageState extends State<HotPage>
                             Get.toSafe(
                               () => Builder(
                                 builder: (context) => SimpleScaffold(
-                                  appBar: AppBar(
-                                    automaticallyImplyLeading: true,
-                                    title: const Text('排行榜'),
+                                  appBar: AppBar(title: const Text('排行榜')),
+                                  body: const ViewSafeArea.horizontal(
+                                    child: RankPage(),
                                   ),
-                                  body: const ViewSafeArea(child: RankPage()),
                                 ),
                               ),
                             );
@@ -113,7 +125,9 @@ class _HotPageState extends State<HotPage>
             ),
           SliverPadding(
             padding: const EdgeInsets.only(top: 7, bottom: 100),
-            sliver: Obx(() => _buildBody(controller.loadingState.value)),
+            sliver: Obx(
+              () => _buildBody(controller.loadingState.value),
+            ),
           ),
         ],
       ),

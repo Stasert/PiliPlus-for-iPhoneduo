@@ -1,6 +1,8 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_insets_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/pages/webdav/webdav.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -36,7 +38,6 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
   @override
   Widget build(BuildContext context) {
     final showAppBar = widget.showAppBar;
-    final padding = MediaQuery.viewPaddingOf(context);
     return SimpleScaffold(
       appBar: showAppBar
           ? AppBar(
@@ -45,13 +46,15 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
             )
           : null,
       body: ViewInsetsSafeArea(
-        child: ListView(
-          padding: padding.copyWith(
-            top: 20,
-            left: 20 + (showAppBar ? padding.left : 0),
-            right: 20 + (showAppBar ? padding.right : 0),
-            bottom: padding.bottom + 100,
-          ),
+        child: CustomScrollView(
+          slivers: [
+            ViewSliverSafeArea.bottom(
+              minTop: 20,
+              minLeft: 20,
+              minRight: 20,
+              left: showAppBar,
+              right: showAppBar,
+              sliver: SliverList.list(
           children: [
             TextField(
               controller: _uriCtr,
@@ -76,7 +79,8 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
                 labelText: '密码',
                 border: const OutlineInputBorder(),
                 suffixIcon: IconButton(
-                  onPressed: () => setState(() => _obscureText = !_obscureText),
+                        onPressed: () =>
+                            setState(() => _obscureText = !_obscureText),
                   icon: _obscureText
                       ? const Icon(Icons.visibility)
                       : const Icon(Icons.visibility_off),
@@ -123,11 +127,13 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
           ],
         ),
       ),
-      fab: Padding(
-        padding: .only(
-          right: kFloatingActionButtonMargin + (showAppBar ? padding.right : 0),
-          bottom: kFloatingActionButtonMargin + padding.bottom,
+          ],
         ),
+      ),
+      fab: ViewSafeArea.bottom(
+        right: showAppBar,
+        minRight: kFloatingActionButtonMargin,
+        minBottom: kFloatingActionButtonMargin,
         child: ViewInsetsSafeArea(
           child: FloatingActionButton(
             child: const Icon(Icons.save),

@@ -3,6 +3,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+enum RailSide { left, right }
+
 /// Preserve the window's rail insets after individual pages consume MediaQuery.
 class RailViewportScope extends InheritedWidget {
   const RailViewportScope({
@@ -10,18 +12,24 @@ class RailViewportScope extends InheritedWidget {
     required this.insets,
     required this.windowWidth,
     this.normalizedTop = false,
+    this.systemInsets = EdgeInsets.zero,
+    this.topTabBarTop,
     required super.child,
   });
   final EdgeInsets insets;
   final double windowWidth;
+  final EdgeInsets systemInsets;
   final bool normalizedTop;
+  final double? topTabBarTop;
   static RailViewportScope? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<RailViewportScope>();
   @override
   bool updateShouldNotify(RailViewportScope oldWidget) =>
       insets != oldWidget.insets ||
       windowWidth != oldWidget.windowWidth ||
-      normalizedTop != oldWidget.normalizedTop;
+      systemInsets != oldWidget.systemInsets ||
+      normalizedTop != oldWidget.normalizedTop ||
+      topTabBarTop != oldWidget.topTabBarTop;
 }
 
 /// The viewport paints to the window edge, while each page retains its normal
@@ -94,13 +102,13 @@ class _RailViewport extends SingleChildRenderObjectWidget {
   }
 }
 
-class _RenderRailViewport extends RenderProxyBox {
+class _RenderRailViewport extends RenderShiftedBox {
   _RenderRailViewport(
     this._insets,
     this._windowWidth,
     this._leadingPanelWidth,
     this._trailingPanelWidth,
-  );
+  ) : super(null);
 
   double _leadingPanelWidth;
   set leadingPanelWidth(double value) {
@@ -132,11 +140,13 @@ class _RenderRailViewport extends RenderProxyBox {
 
   /// 延伸到竖状态栏下面的宽度，每一页的右边距
   double _right = 0;
+  double _left = 0;
 
   final Set<_RenderRailPagePadding> _pages = {};
 
-  double _rightFor(BoxConstraints constraints) {
-    final inset = _insets.right;
+  double _extensionFor(BoxConstraints constraints, {required bool left}) {
+    if (left != (_insets.left > _insets.right)) return 0;
+    final inset = left ? _insets.left : _insets.right;
     if (inset > 0 &&
         constraints.hasBoundedWidth &&
         constraints.hasBoundedHeight) {
@@ -146,9 +156,7 @@ class _RenderRailViewport extends RenderProxyBox {
           _leadingPanelWidth -
           _trailingPanelWidth;
       if (gap >= inset - 1 && gap <= _insets.horizontal + 1) {
-        // Reach the window edge even when a fixed panel follows the pager.
-        // Each page reserves this whole extension, retaining its content size.
-        return inset + _trailingPanelWidth;
+        return inset + (left ? _leadingPanelWidth : _trailingPanelWidth);
       }
     }
     return 0;
@@ -167,19 +175,23 @@ class _RenderRailViewport extends RenderProxyBox {
 
   @override
   Size computeDryLayout(covariant BoxConstraints constraints) {
-    final right = _rightFor(constraints);
+    final right = _extensionFor(constraints, left: false);
+    final left = _extensionFor(constraints, left: true);
     final childSize =
-        child?.getDryLayout(_childConstraints(constraints, right)) ?? Size.zero;
+        child?.getDryLayout(_childConstraints(constraints, right + left)) ??
+        Size.zero;
     return constraints.constrain(
-      Size(childSize.width - right, childSize.height),
+      Size(childSize.width - right - left, childSize.height),
     );
   }
 
   @override
   void performLayout() {
-    final right = _rightFor(constraints);
-    if (right != _right) {
+    final right = _extensionFor(constraints, left: false);
+    final left = _extensionFor(constraints, left: true);
+    if (right != _right || left != _left) {
       _right = right;
+      _left = left;
       // 页面宽度可能刚好没变（例如窗口同时变窄），这时页面不会重新布局，
       // 要主动通知它们更新右边距
       if (_pages.isNotEmpty) {
@@ -195,9 +207,13 @@ class _RenderRailViewport extends RenderProxyBox {
       size = constraints.smallest;
       return;
     }
-    child.layout(_childConstraints(constraints, right), parentUsesSize: true);
+    child.layout(
+      _childConstraints(constraints, right + left),
+      parentUsesSize: true,
+    );
+    (child.parentData! as BoxParentData).offset = Offset(-left, 0);
     size = constraints.constrain(
-      Size(child.size.width - right, child.size.height),
+      Size(child.size.width - right - left, child.size.height),
     );
   }
 
@@ -212,25 +228,32 @@ class _RenderRailViewport extends RenderProxyBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;
-    if (_right > 0 && _trailingPanelWidth > 0 && child != null) {
-      // The incoming page may paint beneath the native rail, but must never
-      // paint over/through the fixed UP panel between this pager and the rail.
-      final clip = Path()
-        ..addRect(Offset.zero & size)
-        ..addRect(
+    if (child != null &&
+        ((_right > 0 && _trailingPanelWidth > 0) ||
+            (_left > 0 && _leadingPanelWidth > 0))) {
+      // Reveal only the rail beyond fixed UP panels on either side.
+      final clip = Path()..addRect(Offset.zero & size);
+      if (_left > 0) {
+        clip.addRect(
+          Rect.fromLTRB(-_left, 0, -_leadingPanelWidth, size.height),
+        );
+      }
+      if (_right > 0) {
+        clip.addRect(
           Rect.fromLTRB(
             size.width + _trailingPanelWidth,
             0,
-            child.size.width,
+            size.width + _right,
             size.height,
           ),
         );
+      }
       _panelClip.layer = context.pushClipPath(
         needsCompositing,
         offset,
-        Offset.zero & child.size,
+        Rect.fromLTRB(-_left, 0, size.width + _right, size.height),
         clip,
-        (context, offset) => context.paintChild(child, offset),
+        super.paint,
         clipBehavior: Clip.hardEdge,
         oldLayer: _panelClip.layer,
       );
@@ -256,6 +279,7 @@ class _RenderRailPagePadding extends RenderShiftedBox {
   _RenderRailViewport? _viewport;
 
   double get _right => _viewport?._right ?? 0;
+  double get _left => _viewport?._left ?? 0;
 
   @override
   void attach(PipelineOwner owner) {
@@ -277,54 +301,56 @@ class _RenderRailPagePadding extends RenderShiftedBox {
 
   @override
   double computeMinIntrinsicWidth(double height) =>
-      (child?.getMinIntrinsicWidth(height) ?? 0) + _right;
+      (child?.getMinIntrinsicWidth(height) ?? 0) + _right + _left;
 
   @override
   double computeMaxIntrinsicWidth(double height) =>
-      (child?.getMaxIntrinsicWidth(height) ?? 0) + _right;
+      (child?.getMaxIntrinsicWidth(height) ?? 0) + _right + _left;
 
   @override
   double computeMinIntrinsicHeight(double width) =>
       child?.getMinIntrinsicHeight(
-        (width - _right).clamp(0, double.infinity),
+        (width - _right - _left).clamp(0, double.infinity),
       ) ??
       0;
 
   @override
   double computeMaxIntrinsicHeight(double width) =>
       child?.getMaxIntrinsicHeight(
-        (width - _right).clamp(0, double.infinity),
+        (width - _right - _left).clamp(0, double.infinity),
       ) ??
       0;
 
   @override
   Size computeDryLayout(covariant BoxConstraints constraints) {
     final right = _right;
+    final left = _left;
     final child = this.child;
-    if (child == null) return constraints.constrain(Size(right, 0));
+    if (child == null) return constraints.constrain(Size(right + left, 0));
     final childSize = child.getDryLayout(
-      constraints.deflate(EdgeInsets.only(right: right)),
+      constraints.deflate(EdgeInsets.only(left: left, right: right)),
     );
     return constraints.constrain(
-      Size(childSize.width + right, childSize.height),
+      Size(childSize.width + right + left, childSize.height),
     );
   }
 
   @override
   void performLayout() {
     final right = _right;
+    final left = _left;
     final child = this.child;
     if (child == null) {
-      size = constraints.constrain(Size(right, 0));
+      size = constraints.constrain(Size(right + left, 0));
       return;
     }
     child.layout(
-      constraints.deflate(EdgeInsets.only(right: right)),
+      constraints.deflate(EdgeInsets.only(left: left, right: right)),
       parentUsesSize: true,
     );
-    (child.parentData! as BoxParentData).offset = Offset.zero;
+    (child.parentData! as BoxParentData).offset = Offset(left, 0);
     size = constraints.constrain(
-      Size(child.size.width + right, child.size.height),
+      Size(child.size.width + right + left, child.size.height),
     );
   }
 }
@@ -465,13 +491,47 @@ class RailPageView extends StatelessWidget {
 /// add another gap on top of the user-selected native-point margin.
 abstract final class RailSpacing {
   static const footprint = 72.0;
-  static const clearance = 4.0;
+  static const clearance = Style.safeSpace;
   static const maxClearance = 32.0;
 
   static double normalizeClearance(Object? value) =>
       value is num && value.isFinite
       ? value.toDouble().clamp(0.0, maxClearance).roundToDouble()
       : clearance;
+
+  static RailSide? sideFor(EdgeInsets insets, {RailSide? reportedSide}) =>
+      reportedSide ??
+      (insets.left >= footprint
+          ? RailSide.left
+          : insets.right >= footprint
+          ? RailSide.right
+          : null);
+
+  static EdgeInsets windowInsets(
+    EdgeInsets system, {
+    required bool fullScreen,
+    double contentMargin = clearance,
+    RailSide? reportedSide,
+  }) {
+    final side = sideFor(system, reportedSide: reportedSide);
+    final reserve = fullScreen
+        ? 0.0
+        : footprint + normalizeClearance(contentMargin);
+    return system.copyWith(
+      left: side == RailSide.left
+          ? reserve
+          : (side == RailSide.right && system.left >= footprint
+                ? 0
+                : system.left),
+      right: side == RailSide.right
+          ? reserve
+          : ((side == RailSide.left && system.right >= footprint) ||
+                    (side == null && fullScreen)
+                ? 0
+                : system.right),
+      top: fullScreen ? 0 : (side != null ? 12 : system.top),
+    );
+  }
 
   static double rightInset(
     double systemInset, {
@@ -484,12 +544,22 @@ abstract final class RailSpacing {
             : systemInset);
 }
 
-double railTrailingSpace(BuildContext context, double normal) =>
-    (RailViewportScope.of(context)?.insets.right ?? 0) > 0 ? 0 : normal;
+double railTrailingSpace(BuildContext context, double normal) {
+  final insets = RailViewportScope.of(context)?.insets ?? EdgeInsets.zero;
+  return insets.right > 0 && insets.right >= insets.left ? 0 : normal;
+}
+
+double railLeadingSpace(BuildContext context, double normal) {
+  final insets = RailViewportScope.of(context)?.insets ?? EdgeInsets.zero;
+  return insets.left > insets.right ? 0 : normal;
+}
 
 /// Only for the outside gutter of a page/list, never for card internals.
 EdgeInsets railPageInsets(BuildContext context, EdgeInsets normal) =>
-    normal.copyWith(right: railTrailingSpace(context, normal.right));
+    normal.copyWith(
+      left: railLeadingSpace(context, normal.left),
+      right: railTrailingSpace(context, normal.right),
+    );
 
 /// The production recommendation/live feed frame, including its clipped outer
 /// gutter. Sharing it makes the visible card-to-rail clearance measurable.
@@ -500,7 +570,7 @@ class RailFeedFrame extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     clipBehavior: Clip.hardEdge,
     margin: EdgeInsets.only(
-      left: Style.safeSpace,
+      left: railLeadingSpace(context, Style.safeSpace),
       right: railTrailingSpace(context, Style.safeSpace),
     ),
     decoration: const BoxDecoration(borderRadius: Style.mdRadius),

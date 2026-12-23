@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/fav/fav_folder/list.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
@@ -9,7 +10,11 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FavPanel extends StatefulWidget {
-  const FavPanel({super.key, required this.ctr, this.scrollController});
+  const FavPanel({
+    super.key,
+    required this.ctr,
+    this.scrollController,
+  });
 
   final FavMixin ctr;
   final ScrollController? scrollController;
@@ -85,7 +90,10 @@ class _FavPanelState extends State<FavPanel> {
                                 )
                               : const Icon(Icons.folder_outlined)
                         : isFull
-                        ? Icon(Icons.lock_outline, color: colorScheme.outline)
+                        ? Icon(
+                            Icons.lock_outline,
+                            color: colorScheme.outline,
+                          )
                         : const Icon(Icons.lock_outline),
                     minLeadingWidth: 0,
                     title: Text(item.title),
@@ -131,7 +139,6 @@ class _FavPanelState extends State<FavPanel> {
     return Column(
       children: [
         AppBar(
-          automaticallyImplyLeading: true,
           backgroundColor: Colors.transparent,
           leading: IconButton(
             tooltip: '关闭',
@@ -165,14 +172,15 @@ class _FavPanelState extends State<FavPanel> {
           ],
         ),
         Expanded(child: _buildBody),
-        Divider(height: 1, color: colorScheme.outline.withValues(alpha: 0.1)),
-        Padding(
-          padding: .only(
-            left: 20,
-            right: 20,
-            top: 12,
-            bottom: MediaQuery.viewPaddingOf(context).bottom + 12,
-          ),
+        Divider(
+          height: 1,
+          color: colorScheme.outline.withValues(alpha: 0.1),
+        ),
+        ViewSafeArea.bottom(
+          minLeft: 20,
+          minRight: 20,
+          minTop: 12,
+          minBottom: 12,
           child: Row(
             spacing: 25,
             mainAxisAlignment: .end,

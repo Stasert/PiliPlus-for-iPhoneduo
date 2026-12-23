@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:PiliPlus/common/widgets/rail_page_view.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/simple_app_bar.dart';
-import 'package:PiliPlus/common/widgets/sliver/video_header.dart';
+import 'package:PiliPlus/pages/video/widgets/video_header.dart';
 import 'package:PiliPlus/pages/video/widgets/collapsed_video_toolbar.dart';
 import 'package:PiliPlus/pages/video/widgets/video_detail_body_insets.dart';
 import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
@@ -71,7 +71,8 @@ void main() {
                 return StableVideoViewport(
                   enabled: IOSNativeTabBar.rightRailDevice.value && !full,
                   windowSize: MediaQuery.sizeOf(context),
-                  edgeToEdgeTop: edge && outer,
+                  edgeToEdgeTop:
+                      edge && RailViewportScope.of(context)!.normalizedTop,
                   child: Builder(
                     builder: (context) {
                       final width = MediaQuery.sizeOf(context).width;
@@ -89,10 +90,11 @@ void main() {
                           controller: scroll,
                           slivers: [
                             VideoHeader(
-                              minExtent: kToolbarHeight,
-                              maxExtent: height,
-                              minVideoHeight: height,
-                              onScrollRatioChanged: (_) {},
+                              isVertical: false,
+                              isFullScreen: false,
+                              padding: MediaQuery.viewPaddingOf(context),
+                              maxHeightLimit: height,
+                              callback: (_, _, _) {},
                               child: Stack(
                                 children: [
                                   SizedBox(
@@ -180,7 +182,7 @@ void main() {
       final after = tester.getRect(find.byKey(_video));
       expect(after.top, 0);
       expect(after.size, before.size);
-      expect(tester.getRect(find.byKey(_details)).right, 466 - 76);
+      expect(tester.getRect(find.byKey(_details)).right, 466 - 84);
       await capture(tester, boundary, 'v22-video-top-after');
       expect(tester.takeException(), isNull);
     },
@@ -210,7 +212,7 @@ void main() {
       nativeSize: const Size(951, 669),
       playerKey: playerKey,
     );
-    expect(tester.getRect(find.byKey(_video)).top, 12);
+    expect(tester.getRect(find.byKey(_video)).top, 0);
     expect(tester.state(find.byKey(playerKey)), same(state));
     await render(tester, playerKey: playerKey);
     expect(tester.getRect(find.byKey(_video)).top, 0);
@@ -234,13 +236,13 @@ void main() {
         scroll.jumpTo(frame.height - kToolbarHeight);
         await tester.pump();
         final more = tester.getRect(find.byKey(_more));
-        expect(more.right, closeTo((466 - 76) / scale, 0.001));
+        expect(more.right, closeTo((466 - 84) / scale, 0.001));
         expect(more.top, closeTo(11 + 6 / scale, 0.001));
         expect(more.top, greaterThanOrEqualTo(12 / scale));
         expect(more.bottom, lessThanOrEqualTo(kToolbarHeight));
         expect(
           tester.getCenter(find.byKey(_resume)).dx,
-          closeTo((466 - 76) / scale / 2, 0.001),
+          closeTo((466 - 84) / scale / 2, 0.001),
         );
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());

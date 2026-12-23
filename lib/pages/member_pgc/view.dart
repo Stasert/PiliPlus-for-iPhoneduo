@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/widgets/rail_page_view.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/space/space_archive/item.dart';
 import 'package:PiliPlus/pages/member_pgc/controller.dart';
@@ -11,7 +12,11 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MemberBangumi extends StatefulWidget {
-  const MemberBangumi({super.key, required this.heroTag, required this.mid});
+  const MemberBangumi({
+    super.key,
+    required this.heroTag,
+    required this.mid,
+  });
 
   final String? heroTag;
   final int mid;
@@ -31,7 +36,10 @@ class _MemberBangumiState extends State<MemberBangumi>
   void initState() {
     super.initState();
     _controller = Get.put(
-      MemberBangumiCtr(heroTag: widget.heroTag, mid: widget.mid),
+      MemberBangumiCtr(
+        heroTag: widget.heroTag,
+        mid: widget.mid,
+      ),
       tag: widget.heroTag,
     );
   }
@@ -45,13 +53,10 @@ class _MemberBangumiState extends State<MemberBangumi>
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverPadding(
-            padding: EdgeInsets.only(
-              left: Style.safeSpace,
-              right: railTrailingSpace(context, Style.safeSpace),
-              top: Style.safeSpace,
-              bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-            ),
+          ViewSliverSafeArea.bottom(
+            minTop: Style.safeSpace,
+            minLeft: railLeadingSpace(context, Style.safeSpace),
+            minRight: railTrailingSpace(context, Style.safeSpace),
             sliver: Obx(() => _buildBody(_controller.loadingState.value)),
           ),
         ],

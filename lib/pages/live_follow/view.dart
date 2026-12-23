@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/live/live_follow/item.dart';
 import 'package:PiliPlus/pages/live_follow/controller.dart';
@@ -25,27 +26,23 @@ class _LiveFollowPageState extends State<LiveFollowPage> {
 
   @override
   Widget build(BuildContext context) {
-    final padding = MediaQuery.viewPaddingOf(context);
     return SimpleScaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: true,
-        title: Obx(() {
-          final count = _controller.count.value;
-          return Text(count != null ? '$count人正在直播' : '关注直播');
-        }),
+        title: Obx(
+          () {
+            final count = _controller.count.value;
+            return Text(count != null ? '$count人正在直播' : '关注直播');
+          },
+        ),
       ),
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            SliverPadding(
-              padding: EdgeInsets.only(
-                left: Style.safeSpace + padding.left,
-                right:
-                    railTrailingSpace(context, Style.safeSpace) + padding.right,
-                bottom: padding.bottom + 100,
-              ),
+            ViewSliverSafeArea.all(
+              minLeft: railLeadingSpace(context, Style.safeSpace),
+              minRight: railTrailingSpace(context, Style.safeSpace),
               sliver: Obx(() => _buildBody(_controller.loadingState.value)),
             ),
           ],
@@ -79,7 +76,9 @@ class _LiveFollowPageState extends State<LiveFollowPage> {
                   if (index == response.length - 1) {
                     _controller.onLoadMore();
                   }
-                  return LiveCardVFollow(liveItem: response[index]);
+                  return LiveCardVFollow(
+                    liveItem: response[index],
+                  );
                 },
                 itemCount: response.length,
               )

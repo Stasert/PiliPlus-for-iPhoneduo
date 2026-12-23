@@ -1,5 +1,4 @@
 import 'package:PiliPlus/common/widgets/native_comment_button.dart';
-import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/common/skeleton/video_reply.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -20,6 +19,7 @@ import 'package:PiliPlus/utils/extension/widget_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:easy_debounce/easy_throttle.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,8 +30,17 @@ class MainReplyPage extends StatefulWidget {
   @override
   State<MainReplyPage> createState() => _MainReplyPageState();
 
-  static void toMainReplyPage({required int oid, required int replyType}) {
-    Get.toNamed('/mainReply', arguments: {'oid': oid, 'replyType': replyType});
+  static void toMainReplyPage({
+    required int oid,
+    required int replyType,
+  }) {
+    Get.toNamed(
+      '/mainReply',
+      arguments: {
+        'oid': oid,
+        'replyType': replyType,
+      },
+    );
   }
 }
 
@@ -59,15 +68,11 @@ class _MainReplyPageState extends State<MainReplyPage>
   @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: true,
-        title: const Text('查看评论'),
-      ),
+      appBar: AppBar(title: const Text('查看评论')),
       body: fabAnimWrapper(
         child: refreshIndicator(
           onRefresh: controller.onRefresh,
-          child: Padding(
-            padding: EdgeInsets.only(left: padding.left, right: padding.right),
+          child: ViewSafeArea.horizontal(
             child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
@@ -80,11 +85,9 @@ class _MainReplyPageState extends State<MainReplyPage>
       ),
       fab: CommentFabTransition(
         position: fabAnimation,
-        child: Padding(
-          padding: .only(
-            right: kFloatingActionButtonMargin + padding.right,
-            bottom: kFloatingActionButtonMargin + padding.bottom,
-          ),
+        child: ViewSafeArea.fab(
+          minRight: kFloatingActionButtonMargin,
+          minBottom: kFloatingActionButtonMargin,
           child: NativeCommentButton(
             child: FloatingActionButton(
               heroTag: null,
@@ -160,10 +163,14 @@ class _MainReplyPageState extends State<MainReplyPage>
         child: Row(
           mainAxisAlignment: .spaceBetween,
           children: [
-            Obx(() {
-              final count = controller.count.value;
-              return Text('${count == -1 ? 0 : NumUtils.numFormat(count)}条回复');
-            }),
+            Obx(
+              () {
+                final count = controller.count.value;
+                return Text(
+                  '${count == -1 ? 0 : NumUtils.numFormat(count)}条回复',
+                );
+              },
+            ),
             TextButton.icon(
               style: Style.buttonStyle,
               onPressed: controller.queryBySort,
@@ -194,7 +201,6 @@ class _MainReplyPageState extends State<MainReplyPage>
       () => Builder(
         builder: (context) => SimpleScaffold(
           appBar: AppBar(
-            automaticallyImplyLeading: true,
             title: const Text('评论详情'),
             shape: Border(
               bottom: BorderSide(
@@ -202,7 +208,7 @@ class _MainReplyPageState extends State<MainReplyPage>
               ),
             ),
           ),
-          body: ViewSafeArea(
+          body: ViewSafeArea.horizontal(
             child: VideoReplyReplyPanel(
               enableSlide: false,
               id: id,
