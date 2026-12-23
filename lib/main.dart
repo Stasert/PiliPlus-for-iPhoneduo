@@ -1,4 +1,5 @@
 import 'package:PiliPlus/utils/global_data.dart';
+
 import 'dart:io';
 
 import 'package:PiliPlus/build_config.dart';
@@ -13,6 +14,7 @@ import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/router/app_pages.dart';
 import 'package:PiliPlus/services/account_service.dart';
+import 'package:PiliPlus/services/download/download_migration.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/services/logger.dart';
 import 'package:PiliPlus/services/service_locator.dart';
@@ -26,7 +28,6 @@ import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
 import 'package:PiliPlus/utils/ios/foldable_helper.dart';
 import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
-import 'package:PiliPlus/utils/ios/native_navigation_observer.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/json_file_handler.dart';
 import 'package:PiliPlus/utils/max_screen_size.dart';
@@ -60,19 +61,12 @@ WebViewEnvironment? webViewEnvironment;
 
 EdgeInsets? tmpPadding;
 
-final nativeNavigationObserver = NativeNavigationObserver(
-  onCanGoBackChanged: IOSNativeTabBar.setCanGoBack,
-  onTopRouteChanged: IOSNativeTabBar.setTopRoute,
-  onRailTransition: (state) => IOSNativeTabBar.setRailTransition(state.toMap()),
-  onModalOverlayChanged: IOSNativeTabBar.setModalOverlayVisible,
-);
-
 Future<void> _onNativeBack() async {
   if (SmartDialog.checkExist()) {
     await SmartDialog.dismiss();
     return;
   }
-  if (!nativeNavigationObserver.canGoBack) return;
+  if (!IOSNativeTabBar.navigationObserver.canGoBack) return;
   // maybePop respects PopScope: fullscreen, unsaved edits, multi-selection, etc.
   await Get.key.currentState?.maybePop();
 }
@@ -102,6 +96,23 @@ Future<void> _initDownPath() async {
     downloadPath = externalStorageDirPath != null
         ? path.join(externalStorageDirPath, PathUtils.downloadDir)
         : defDownloadPath;
+  } else if (Platform.isIOS) {
+    // Documents 在系统的「文件」App 里看得到，缓存放在这里，日志要移走
+    try {
+      final docPath = (await getApplicationDocumentsDirectory()).path;
+      await LoggerUtils.moveLogs(from: docPath, to: appSupportDirPath);
+      final res = await migrateDownloadDir(
+        oldPath: defDownloadPath,
+        newPath: path.join(docPath, PathUtils.downloadDir),
+      );
+      downloadPath = res.downloadPath;
+      legacyDownloadPath = res.legacyPath;
+    } catch (e) {
+      downloadPath = defDownloadPath;
+      if (kDebugMode) {
+        debugPrint('download path error: $e');
+      }
+    }
   } else {
     downloadPath = defDownloadPath;
   }
@@ -146,7 +157,8 @@ void main() async {
     if (Platform.isAndroid) MaxScreenSize.init();
     if (Platform.isIOS) {
       IOSNativeTabBar.onBack = _onNativeBack;
-      IOSNativeTabBar.onReturnToRoot = nativeNavigationObserver.returnToRoot;
+      IOSNativeTabBar.onReturnToRoot =
+          IOSNativeTabBar.navigationObserver.returnToRoot;
       await IOSFoldableHelper.init();
       // iPhone Duo 竖状态栏里的返回键，和 Esc 键走同一套逻辑
       // 竖状态栏接管返回键时，页面原位保留不可见占位，避免标题移动
@@ -361,7 +373,7 @@ class MyApp extends StatelessWidget {
       ),
       navigatorObservers: [
         routeObserver,
-        if (Platform.isIOS) nativeNavigationObserver,
+        if (Platform.isIOS) IOSNativeTabBar.navigationObserver,
         FlutterSmartDialog.observer,
       ],
       scrollBehavior: PlatformUtils.isDesktop
@@ -375,12 +387,15 @@ class MyApp extends StatelessWidget {
     final mediaQuery = MediaQuery.of(context);
     final textScaler = TextScaler.linear(Pref.defaultTextScale);
     if (Platform.isIOS) {
-      if (tmpPadding == null) {
-        // 放在下面的 MediaQuery 之内，以覆盖它的内边距
-        child = NativeSafeArea(scale: uiScale, child: child!);
-      }
-      // NativeSafeArea already supplies the stable native back scope.
-      child = TopBarRegionScope(child: child!);
+      // 放在下面的 MediaQuery 之内，以覆盖它的内边距。tmpPadding 不为空时
+      // （打开大图的一两帧）用它，不覆盖；但这一层始终要有，否则组件结构变了，
+      // 整个导航和弹窗层会被重建
+      child = NativeSafeArea(
+        scale: uiScale,
+        overridePadding: tmpPadding == null,
+        child: child!,
+      );
+      child = TopBarRegionScope(child: child);
     }
     if (uiScale != 1.0) {
       child = MediaQuery(
@@ -409,8 +424,10 @@ class MyApp extends StatelessWidget {
       child = BackDetector(onBack: _onBack, child: child);
     } else if (Platform.isIOS) {
       child = Listener(
-        onPointerUp: (_) => nativeNavigationObserver.releaseRailGesture(),
-        onPointerCancel: (_) => nativeNavigationObserver.releaseRailGesture(),
+        onPointerUp: (_) =>
+            IOSNativeTabBar.navigationObserver.releaseRailGesture(),
+        onPointerCancel: (_) =>
+            IOSNativeTabBar.navigationObserver.releaseRailGesture(),
         child: child,
       );
     }

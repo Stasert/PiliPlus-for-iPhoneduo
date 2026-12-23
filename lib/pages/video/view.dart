@@ -64,6 +64,7 @@ import 'package:PiliPlus/pages/video/widgets/video_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_builder.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_constraints.dart';
 import 'package:PiliPlus/pages/video/widgets/video_layout_v.dart';
+import 'package:PiliPlus/pages/video/widgets/video_tab_selection.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
@@ -85,9 +86,11 @@ import 'package:PiliPlus/utils/mobile_observer.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
+import 'package:easy_debounce/easy_throttle.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -241,11 +244,32 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
 
   void positionListener(Duration position) {
     videoDetailController.playedTime = position;
+    // 后台播放或画中画时被划掉，不会再收到任何通知，只能边播边存
+    if (videoDetailController.isFileSource &&
+        plPlayerController!.playerStatus.isPlaying) {
+      EasyThrottle.throttle(
+        'cacheLocalProgress',
+        const Duration(seconds: 10),
+        _cacheLocalProgress,
+      );
+    }
+  }
+
+  /// 离线视频的进度平时在关闭视频页、切换分集时保存，App 被划掉时这两处
+  /// 都不会执行
+  void _cacheLocalProgress() {
+    if (!videoDetailController.isFileSource) return;
+    // 刚打开或刚切换分集、还没开始播时位置为空或 0，不能盖掉上次的进度
+    final playedTime = videoDetailController.playedTime;
+    if (playedTime == null || playedTime == Duration.zero) return;
+    videoDetailController.cacheLocalProgress();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final isResume = state == .resumed;
+    // 从多任务里划掉时可能停在 inactive，不能只等 paused
+    if (!isResume) _cacheLocalProgress();
     final ctr = videoDetailController.plPlayerController..visible = isResume;
     if (isResume) {
       // 回到前台时重新确认竖状态栏已隐藏
@@ -597,6 +621,8 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
       ..cancelBlockListener()
       ..playerStatus = plPlayerController?.playerStatus
       ..brightness = plPlayerController?.brightness.value;
+    // 被盖住后收不到进入后台的通知，先存一次
+    _cacheLocalProgress();
     if (plPlayerController != null) {
       videoDetailController.makeHeartBeat();
       plPlayerController!
@@ -1606,6 +1632,12 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
     return false;
   }
 
+  late final _tabSelection = VideoTabSelection(
+    preferComment:
+        Pref.defaultShowComment ||
+        videoDetailController.args.containsKey(rootRpIdKey),
+  );
+
   Widget buildTabBar({
     bool needIndicator = true,
     String? introText,
@@ -1618,14 +1650,19 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
       if (videoDetailController.showReply) '评论',
       if (_shouldShowSeasonPanel) '播放列表',
     ];
-    if (videoDetailController.tabCtr.length != tabs.length) {
-      videoDetailController.tabCtr.dispose();
+    final tabCtr = videoDetailController.tabCtr;
+    final tabIndex = _tabSelection.update(
+      tabs,
+      index: tabCtr.index,
+      isFullScreen: isFullScreen,
+    );
+    if (tabIndex != null &&
+        (tabCtr.length != tabs.length || tabCtr.index != tabIndex)) {
+      tabCtr.dispose();
       videoDetailController.tabCtr = TabController(
         vsync: videoDetailController,
         length: tabs.length,
-        initialIndex: tabs.isEmpty
-            ? 0
-            : videoDetailController.tabCtr.index.clamp(0, tabs.length - 1),
+        initialIndex: tabIndex,
       );
     }
 

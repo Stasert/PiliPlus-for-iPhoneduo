@@ -1,3 +1,4 @@
+import 'package:PiliPlus/utils/ios/foldable_helper.dart';
 import 'package:get/get.dart';
 import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +15,7 @@ class ViewSafeArea extends StatelessWidget {
     this.right = false,
     this.bottom = false,
     this.overVerticalBar = false,
+    this.avoidBottomCamera = false,
     this.child,
   });
 
@@ -26,6 +28,7 @@ class ViewSafeArea extends StatelessWidget {
     this.top = false,
     this.bottom = false,
     this.overVerticalBar = false,
+    this.avoidBottomCamera = false,
     this.child,
   }) : left = true,
        right = true;
@@ -40,6 +43,7 @@ class ViewSafeArea extends StatelessWidget {
     this.right = false,
     this.bottom = false,
     this.overVerticalBar = false,
+    this.avoidBottomCamera = false,
     this.child,
   }) : top = true;
 
@@ -53,6 +57,7 @@ class ViewSafeArea extends StatelessWidget {
     this.top = false,
     this.right = false,
     this.overVerticalBar = false,
+    this.avoidBottomCamera = false,
     this.child,
   }) : bottom = true;
 
@@ -67,6 +72,7 @@ class ViewSafeArea extends StatelessWidget {
     this.right = true,
     this.bottom = true,
     this.overVerticalBar = false,
+    this.avoidBottomCamera = false,
     this.child,
   });
 
@@ -83,7 +89,33 @@ class ViewSafeArea extends StatelessWidget {
   /// out. Its camera is only at one end, so a widget in the middle of the
   /// side can sit over the bar.
   final bool overVerticalBar;
+
+  /// Whether the widget sits at the bottom edge. With [overVerticalBar] it
+  /// still keeps clear of the bar's side where the camera is at the bottom
+  /// end, see [bottomCameraInset].
+  final bool avoidBottomCamera;
   final Widget? child;
+
+  /// The right inset that a widget at the bottom edge must keep to stay clear
+  /// of iPhone Duo's outer camera, or 0.
+  ///
+  /// The camera is in the top right corner in portrait and always inside the
+  /// vertical status bar. Turned to landscape it is at the top end of a bar on
+  /// the left, but at the bottom end of a bar on the right. The inner screen
+  /// has no camera to avoid.
+  static double bottomCameraInset(BuildContext context) {
+    // Depend on both: turning from portrait to landscape can leave the insets
+    // as they are.
+    final right = MediaQuery.viewPaddingOf(context).right;
+    final size = MediaQuery.sizeOf(context);
+    final native = IOSNativeTabBar.safeArea.value;
+    return native != null &&
+            native.right >= IOSNativeTabBar.verticalBarMinInset &&
+            size.width > size.height &&
+            !IOSFoldableHelper.isUnfolded
+        ? right
+        : 0;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -93,7 +125,10 @@ class ViewSafeArea extends StatelessWidget {
     final native = overVerticalBar ? IOSNativeTabBar.safeArea.value : null;
     const minBar = IOSNativeTabBar.verticalBarMinInset;
     final leftIsBar = native != null && native.left >= minBar;
-    final rightIsBar = native != null && native.right >= minBar;
+    final rightIsBar =
+        native != null &&
+        native.right >= minBar &&
+        !(avoidBottomCamera && bottomCameraInset(context) > 0);
     return Padding(
       padding: .only(
         top: top ? padding.top + minTop : minTop,

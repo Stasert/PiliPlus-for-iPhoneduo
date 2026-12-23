@@ -13,6 +13,11 @@ class SetSwitchItem extends StatefulWidget {
   final String setKey;
   final bool defaultVal;
   final bool enabled;
+
+  /// Replaces [defaultVal] when the default can change while this page is
+  /// open, such as one that follows the fold state. Read again when the window
+  /// size changes, as long as the user has not set the switch.
+  final ValueGetter<bool>? getDefaultVal;
   final ValueChanged<bool>? onChanged;
 
   /// Asked before the new value is saved; returning false keeps the old one.
@@ -39,6 +44,7 @@ class SetSwitchItem extends StatefulWidget {
     required this.setKey,
     this.defaultVal = false,
     this.enabled = true,
+    this.getDefaultVal,
     this.onChanged,
     this.confirmChange,
     this.lockedOnBy,
@@ -59,7 +65,25 @@ class _SetSwitchItemState extends State<SetSwitchItem> {
   late bool val;
 
   void _setVal() {
-    val = GStorage.setting.get(widget.setKey, defaultValue: widget.defaultVal);
+    val = GStorage.setting.get(
+      widget.setKey,
+      defaultValue: widget.getDefaultVal?.call() ?? widget.defaultVal,
+    );
+  }
+
+  void _followDefaultVal() {
+    if (widget.getDefaultVal != null) {
+      // Depend on the size, so folding and unfolding call
+      // didChangeDependencies.
+      MediaQuery.sizeOf(context);
+      if (!GStorage.setting.containsKey(widget.setKey)) _setVal();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _followDefaultVal();
   }
 
   @override
@@ -67,6 +91,7 @@ class _SetSwitchItemState extends State<SetSwitchItem> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.setKey != widget.setKey) {
       _setVal();
+      _followDefaultVal();
     }
   }
 

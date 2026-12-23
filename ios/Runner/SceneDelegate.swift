@@ -163,6 +163,7 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
   private var layoutRailSide: DuoRailSide?
   private var canGoBack = false
   private var isPlayerFullScreen = false
+  private var isLiveFullScreen = false
   private var tabsConfigured = false
   private var requestedTabBarHidden = true
   private var appliedTabBarHidden = true
@@ -181,7 +182,8 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
   }
 
   private func updateBackButton() {
-    navigationHost?.setPageState(canGoBack: canGoBack, fullScreen: isPlayerFullScreen)
+    navigationHost?.setPageState(canGoBack: canGoBack,
+      fullScreen: isPlayerFullScreen || isLiveFullScreen)
   }
 
   private var railTransition: DuoRailTransition?
@@ -206,7 +208,7 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
   }
 
   private func updateTabBarVisibility(animated: Bool) {
-    let fullScreen = isPlayerFullScreen || (videoChrome?["fullScreen"] as? Bool ?? false)
+    let fullScreen = isPlayerFullScreen || isLiveFullScreen || (videoChrome?["fullScreen"] as? Bool ?? false)
     // On Duo the actual page surface lives above UITabBar. Secondary pages
     // cover the still-mounted system tabs with their own opaque background.
     let hidden = !tabsConfigured || fullScreen
@@ -476,6 +478,11 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
       updateBackButton()
       verticalBarDidChange(forceStatusUpdate: true)
       result(nil)
+    case "setLiveFullScreen":
+      isLiveFullScreen = call.arguments as? Bool ?? false
+      updateBackButton()
+      verticalBarDidChange(forceStatusUpdate: true)
+      result(nil)
     case "getNavigationCapabilities":
       result(["verticalRail": hasVerticalBar, "commentActions": true])
     case "getSafeArea":
@@ -606,7 +613,7 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
       inner: isInnerDisplay, side: DuoRailSide.resolve(in: view),
       windowSize: view.window?.bounds.size ?? .zero,
       screenSize: view.window?.windowScene?.screen.bounds.size ?? .zero,
-      playerFullScreen: isPlayerFullScreen, video: videoChrome)
+      playerFullScreen: isPlayerFullScreen || isLiveFullScreen, video: videoChrome)
   }
   private var sentVerticalBarHidden = false
   private var videoRailStatusBarStyle: UIStatusBarStyle?

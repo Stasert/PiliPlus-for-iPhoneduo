@@ -5,7 +5,9 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 
 import 'package:PiliPlus/utils/ios/native_navigation_batch.dart';
+import 'package:PiliPlus/utils/ios/native_navigation_observer.dart';
 import 'package:PiliPlus/utils/ios/foldable_helper.dart';
+import 'package:PiliPlus/utils/ios/vertical_bar_owner.dart';
 import 'package:PiliPlus/common/widgets/rail_page_view.dart';
 import 'package:PiliPlus/utils/ios/native_page_actions.dart';
 import 'package:PiliPlus/utils/ios/native_comment_actions.dart';
@@ -14,6 +16,7 @@ import 'package:PiliPlus/common/widgets/home_tools_slot.dart';
 import 'dart:io' show Platform;
 import 'dart:math' show max;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,6 +25,13 @@ import 'package:material_ui/material_ui.dart';
 /// 原生层不可用时（系统版本过低、非 iPhone）[attach] 返回 false，
 /// 继续由 Flutter 绘制导航。
 abstract final class IOSNativeTabBar {
+  static final navigationObserver = NativeNavigationObserver(
+    onCanGoBackChanged: setCanGoBack,
+    onTopRouteChanged: setTopRoute,
+    onRailTransition: (state) => setRailTransition(state.toMap()),
+    onModalOverlayChanged: setModalOverlayVisible,
+  );
+
   static bool get isAvailable =>
       Platform.isIOS &&
       IOSFoldableHelper.isIPhone &&
@@ -32,6 +42,28 @@ abstract final class IOSNativeTabBar {
 
   static const _channel = MethodChannel('piliplus/native_tab_bar');
   static final topBarRegion = ValueNotifier<TopBarRegion?>(null);
+
+  /// 原生层最近一次发来的 [topBarRegion]（原生 pt），和换算它时的界面缩放
+  static Object? _nativeTopBarRegion;
+  static double? _topBarRegionScale;
+
+  /// 收到原生层发来的 [topBarRegion]
+  @visibleForTesting
+  static void setTopBarRegion(Object? value) {
+    _nativeTopBarRegion = value;
+    _topBarRegionScale = Pref.uiScale;
+    topBarRegion.value = TopBarRegion.fromMap(value);
+  }
+
+  /// 界面缩放变成 [scale] 时重新换算 [topBarRegion]：原生层只在原生 pt 变化时
+  /// 才重发，改缩放不会触发。在 build 中调用，所以等这一帧结束再改
+  static void _syncTopBarRegionScale(double scale) {
+    if (_nativeTopBarRegion == null || scale == _topBarRegionScale) return;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => setTopBarRegion(_nativeTopBarRegion),
+    );
+  }
+
   static const double verticalBarMinInset = 72;
 
   static bool _enabled = false;
@@ -40,13 +72,20 @@ abstract final class IOSNativeTabBar {
 
   static ValueChanged<int>? _onSelect;
   static Future<bool> Function()? onReturnToRoot;
+  static bool Function()? canChangeNativeTab;
   static int _selectedIndex = 0;
   static bool _selectingTab = false;
   static Future<void> Function()? onBack;
   static final backButtonVisible = ValueNotifier(false);
   static ValueNotifier<bool> get backAvailable => backButtonVisible;
   static bool _isVideoRoute = false;
-  static bool get sheetUseSafeArea => !_isVideoRoute && !playerFullScreen.value;
+  static bool get sheetUseSafeArea =>
+      !_isVideoRoute && !playerFullScreen.value && !verticalBarHidden.value;
+
+  static final _overlayInsetsChanges = Listenable.merge([
+    playerFullScreen,
+    verticalBarHidden,
+  ]);
   static final pageActionsVisible = ValueNotifier(false);
   static final videoNavigationEnabled = ValueNotifier(false);
   static final playerFullScreen = ValueNotifier(false);
@@ -142,8 +181,10 @@ abstract final class IOSNativeTabBar {
         ?.notifier
         ?.value;
     if (region == null) return null;
+    // 展开与否按实际尺寸判断；MediaQuery 的尺寸已除以界面缩放，只用来比较
+    // 横竖，读它也让开合、旋转时重新判断
     final size = MediaQuery.sizeOf(context);
-    if (size.height <= size.width || size.shortestSide < 600) return null;
+    if (size.height <= size.width || !IOSFoldableHelper.isUnfolded) return null;
     // 顶部安全区已被外层用掉（不在屏幕顶边），或状态栏已隐藏
     if (MediaQuery.paddingOf(context).top < region.height - 0.5) return null;
     return EdgeInsets.only(
@@ -181,9 +222,9 @@ abstract final class IOSNativeTabBar {
 
   /// 视频页或全屏时去掉左右安全区，让底部弹出的评论/弹幕输入面板和页面一样铺满，
   /// 不在竖栏一侧多空出一条；结构保持一致，开合或旋转时不重建输入框。
-  static Widget fillHiddenBar(Widget child) => ValueListenableBuilder<bool>(
-    valueListenable: playerFullScreen,
-    builder: (context, _, child) {
+  static Widget fillHiddenBar(Widget child) => ListenableBuilder(
+    listenable: _overlayInsetsChanges,
+    builder: (context, child) {
       final removeSide = !sheetUseSafeArea;
       return MediaQuery.removePadding(
         context: context,
@@ -201,22 +242,83 @@ abstract final class IOSNativeTabBar {
     bool isScrollControlled = false,
     bool enableDrag = true,
     BoxConstraints? constraints,
-  }) => showModalBottomSheet<T>(
-    context: context,
-    useSafeArea: sheetUseSafeArea,
-    isScrollControlled: isScrollControlled,
-    enableDrag: enableDrag,
-    constraints: constraints,
-    builder: (context) => removeSideInsets(context, Builder(builder: builder)),
+  }) {
+    final navigator = Navigator.of(context);
+    final localizations = MaterialLocalizations.of(context);
+    final theme = Theme.of(context);
+    return navigator.push(
+      _SheetRoute<T>(
+        builder: (context) =>
+            removeSideInsets(context, Builder(builder: builder)),
+        capturedThemes: InheritedTheme.capture(
+          from: context,
+          to: navigator.context,
+        ),
+        isScrollControlled: isScrollControlled,
+        barrierLabel: localizations.scrimLabel,
+        barrierOnTapHint: localizations.scrimOnTapHint(
+          localizations.bottomSheetLabel,
+        ),
+        constraints: constraints,
+        modalBarrierColor:
+            theme.bottomSheetTheme.modalBarrierColor ??
+            (theme.useMaterial3
+                ? theme.colorScheme.scrim.withValues(alpha: 0.32)
+                : Colors.black54),
+        enableDrag: enableDrag,
+      ),
+    );
+  }
+
+  /// [_SheetRoute] 的安全区。竖状态栏显示时和 `useSafeArea: true` 一样让开
+  /// 上、左、右，隐藏时和 `useSafeArea: false` 一样铺满，但拉到最高也不盖住
+  /// 摄像头那一行（见 [sheetCameraInset]）；只改参数，不改组件结构，弹窗内容
+  /// 不会重建
+  static Widget _sheetSafeArea(Widget sheet) => ListenableBuilder(
+    listenable: _overlayInsetsChanges,
+    builder: (context, sheet) {
+      final avoid = sheetUseSafeArea;
+      return SafeArea(
+        top: avoid,
+        left: avoid,
+        right: avoid,
+        bottom: false,
+        minimum: EdgeInsets.only(top: sheetCameraInset(context)),
+        child: sheet!,
+      );
+    },
+    child: sheet,
   );
 
+  /// [showSheet] 的弹窗在竖状态栏隐藏时顶部要让出的高度，其他时候为 0。合上
+  /// 竖屏时摄像头在屏幕右上角（距顶边约 29–66pt），原生层给的顶部安全区却是
+  /// 0，拉到全高的弹窗右上角的按钮会落到摄像头下面，所以留出
+  /// [verticalBarMinInset]。合上横屏时摄像头不在顶部，展开的内屏没有摄像头，
+  /// 都不用留。[verticalBarHidden] 变化时要重新读
+  static double sheetCameraInset(BuildContext context) {
+    // 展开与否只看窗口的实际尺寸，读 sizeOf 让开合、旋转时重新判断
+    final size = MediaQuery.sizeOf(context);
+    if (sheetUseSafeArea ||
+        size.width >= size.height ||
+        IOSFoldableHelper.isUnfolded) {
+      return 0;
+    }
+    // 原生 pt 换算成界面缩放后的逻辑像素
+    final uiScale =
+        MediaQuery.devicePixelRatioOf(context) /
+        View.of(context).devicePixelRatio;
+    return verticalBarMinInset / uiScale;
+  }
+
   static Widget dialogSafeArea(BuildContext context, Widget dialog) =>
-      ValueListenableBuilder<bool>(
-        valueListenable: playerFullScreen,
-        builder: (context, fullScreen, dialog) {
+      ListenableBuilder(
+        listenable: _overlayInsetsChanges,
+        builder: (context, dialog) {
           // 竖状态栏隐藏与否组件结构都一样，只改参数：开合或全屏切换时状态会变，
           // 结构一变，对话框里有状态的内容（测速、输入框等）就会被整个重建
-          final centerAcrossBar = _isVideoRoute || fullScreen;
+          final fullScreen = playerFullScreen.value;
+          final centerAcrossBar =
+              _isVideoRoute || fullScreen || verticalBarHidden.value;
           final padding = MediaQuery.paddingOf(context);
           // The fullscreen player's layout can disregard the physical camera
           // inset. A dialog still needs it, in the same units as its layout.
@@ -248,6 +350,38 @@ abstract final class IOSNativeTabBar {
 
   // Matches Dialog's default horizontal insetPadding.
   static const _dialogSideInset = 40.0;
+
+  static final VerticalBarOwner _verticalBarOwner = VerticalBarOwner(
+    onChanged: (hides) {
+      if (Platform.isIOS) {
+        _channel.invokeMethod<void>('setLiveFullScreen', hides).ignore();
+      }
+    },
+    schedule: (callback) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => callback());
+      WidgetsBinding.instance.ensureVisualUpdate();
+    },
+    topPage: navigationObserver.topOpaquePage,
+  );
+
+  /// [page] 在最上层、要隐藏竖状态栏时调用（视频页），见 [VerticalBarOwner]。
+  /// [statusBar] 同 [setHidesVerticalBar]。
+  ///
+  /// [page] 是 [State] 时只在它所在的页面处于最上层期间生效：从它的弹窗里打开
+  /// 别的页面时恢复显示，回来后自动再隐藏
+  static void claimVerticalBar(Object page, {bool statusBar = false}) =>
+      _verticalBarOwner.claim(
+        page,
+        route: page is State && page.mounted
+            ? navigationObserver.pageOf(page.context)
+            : null,
+        statusBar: statusBar,
+      );
+
+  /// [page] 被弹出、被盖住或销毁时调用。这一帧之后没有别的页面接着隐藏时，
+  /// 才恢复显示（顶部的状态栏也一起恢复）
+  static void releaseVerticalBar(Object page) =>
+      _verticalBarOwner.release(page);
 
   static bool? _mainHidesStatusBar;
   static void setMainHidesStatusBar(bool hides, {bool force = false}) {
@@ -464,7 +598,9 @@ abstract final class IOSNativeTabBar {
           if (_selectingTab) return;
           _selectingTab = true;
           try {
-            if (await onReturnToRoot?.call() ?? true) {
+            if (!navigationObserver.hasModalOverlay &&
+                canChangeNativeTab?.call() != false &&
+                (await onReturnToRoot?.call() ?? true)) {
               _onSelect?.call(call.arguments as int);
             } else {
               setSelected(_selectedIndex);
@@ -473,7 +609,7 @@ abstract final class IOSNativeTabBar {
             _selectingTab = false;
           }
         case 'topBarRegion':
-          topBarRegion.value = TopBarRegion.fromMap(call.arguments);
+          setTopBarRegion(call.arguments);
         case 'safeArea':
           _setSafeArea(call.arguments);
         case 'topTabSelected':
@@ -501,9 +637,7 @@ abstract final class IOSNativeTabBar {
     });
     try {
       _setSafeArea(await _channel.invokeMethod('getSafeArea'));
-      topBarRegion.value = TopBarRegion.fromMap(
-        await _channel.invokeMethod('getTopBarRegion'),
-      );
+      setTopBarRegion(await _channel.invokeMethod('getTopBarRegion'));
       final capabilities = await _channel.invokeMapMethod<String, bool>(
         'getNavigationCapabilities',
       );
@@ -656,7 +790,10 @@ abstract final class IOSNativeTabBar {
     });
   }
 
-  static void setTopTabSelected({required String group, required int selected}) {
+  static void setTopTabSelected({
+    required String group,
+    required int selected,
+  }) {
     if (!_enabled || !Platform.isIOS) return;
     _invokeNavigation('setTopTabSelected', {
       'group': group,
@@ -697,15 +834,54 @@ abstract final class IOSNativeTabBar {
   static final verticalBarHidden = ValueNotifier(false);
 }
 
+/// [IOSNativeTabBar.showSheet] 的路由。`useSafeArea` 是构造参数，打开之后不会
+/// 变；而弹窗开着时开合，视频页的竖状态栏会在“没有”和“隐藏”之间切换，所以在
+/// 外面自己留安全区
+class _SheetRoute<T> extends ModalBottomSheetRoute<T> {
+  _SheetRoute({
+    required super.builder,
+    required super.capturedThemes,
+    required super.isScrollControlled,
+    required super.barrierLabel,
+    required super.barrierOnTapHint,
+    required super.constraints,
+    required super.modalBarrierColor,
+    required super.enableDrag,
+  });
+
+  // 先分屏（安卓折叠屏的铰链）再让开安全区，和 [ModalBottomSheetRoute] 的顺序
+  // 一样；里面那层分屏随之不再起作用
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => DisplayFeatureSubScreen(
+    child: IOSNativeTabBar._sheetSafeArea(
+      super.buildPage(context, animation, secondaryAnimation),
+    ),
+  );
+}
+
 /// 用原生层转发的安全区覆盖 [MediaQuery] 的内边距
 class NativeSafeArea extends StatelessWidget {
-  const NativeSafeArea({super.key, required this.scale, required this.child});
+  const NativeSafeArea({
+    super.key,
+    required this.scale,
+    this.overridePadding = true,
+    required this.child,
+  });
 
   final double scale;
+
+  /// 为 false 时内边距保持外层给的值，组件结构不变
+  final bool overridePadding;
+
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
+    IOSNativeTabBar._syncTopBarRegionScale(scale);
     return ValueListenableBuilder<double>(
       valueListenable: IOSNativeTabBar.railContentMargin,
       builder: (context, contentMargin, child) => NativeBackScope(
@@ -745,16 +921,18 @@ class NativeSafeArea extends StatelessWidget {
                         }
                         final viewPadding = nativeInsets / scale;
                         return MediaQuery(
-                          data: mediaQuery.copyWith(
-                            viewPadding: viewPadding,
-                            padding: viewPadding.copyWith(
-                              bottom: max(
-                                0,
-                                viewPadding.bottom -
-                                    mediaQuery.viewInsets.bottom,
-                              ),
-                            ),
-                          ),
+                          data: overridePadding
+                              ? mediaQuery.copyWith(
+                                  viewPadding: viewPadding,
+                                  padding: viewPadding.copyWith(
+                                    bottom: max(
+                                      0,
+                                      viewPadding.bottom -
+                                          mediaQuery.viewInsets.bottom,
+                                    ),
+                                  ),
+                                )
+                              : mediaQuery,
                           child: RailViewportScope(
                             insets: rail ? viewPadding : EdgeInsets.zero,
                             systemInsets: insets / scale,
@@ -854,13 +1032,12 @@ class FloatingTopBarInset extends InheritedWidget {
   final double top;
 
   static double of(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<FloatingTopBarInset>()
-          ?.top ??
+      context.dependOnInheritedWidgetOfExactType<FloatingTopBarInset>()?.top ??
       0;
 
   @override
-  bool updateShouldNotify(FloatingTopBarInset oldWidget) => top != oldWidget.top;
+  bool updateShouldNotify(FloatingTopBarInset oldWidget) =>
+      top != oldWidget.top;
 }
 
 /// Pure helper that maps a [TabController]'s continuous horizontal swipe
@@ -970,7 +1147,8 @@ class NativeTopTabScrollTracker {
   final double Function() readProgress;
   final void Function(double progress, {required bool animated}) writeProgress;
 
-  int _lastDirection = 0; // +1 scrolling down (hiding), -1 scrolling up (showing)
+  int _lastDirection =
+      0; // +1 scrolling down (hiding), -1 scrolling up (showing)
 
   void handleUpdate({
     required double pixels,

@@ -29,6 +29,8 @@ class _HomePageState extends CommonPageState<HomePage>
   final _homeController = Get.putOrFind(HomeController.new);
   final _mainController = Get.find<MainController>();
 
+  /// 有竖状态栏（iPhone Duo）时首页顶部没有搜索栏那一行，没有东西能跟着收起，
+  /// 不能再抵消列表的滚动，否则每次换方向都要白滑一段
   @override
   bool get needsCorrection =>
       _homeController.hideTopBar &&
@@ -42,6 +44,7 @@ class _HomePageState extends CommonPageState<HomePage>
   @override
   void initState() {
     super.initState();
+    _mainController.homeToolsPlacement.addListener(_onToolsPlacementChanged);
     _topTabSync = NativeTopTabSync(
       group: 'home',
       controller: _homeController.tabController,
@@ -67,6 +70,7 @@ class _HomePageState extends CommonPageState<HomePage>
 
   @override
   void dispose() {
+    _mainController.homeToolsPlacement.removeListener(_onToolsPlacementChanged);
     _topTabSync.dispose();
     IOSNativeTabBar.unregisterTopTabHandler('home', owner: this);
     super.dispose();
@@ -105,6 +109,12 @@ class _HomePageState extends CommonPageState<HomePage>
       _mainController.homeToolsPlacement.value == HomeToolsPlacement.rightRail
       ? 0
       : super.scrollCorrectionExtent;
+
+  void _onToolsPlacementChanged() {
+    if (_mainController.homeToolsPlacement.value == HomeToolsPlacement.top) {
+      _mainController.barOffset?.value = 0.0;
+    }
+  }
 
   @override
   void didChangeDependencies() {

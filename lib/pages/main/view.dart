@@ -1,11 +1,11 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:PiliPlus/common/widgets/native_root_surface.dart';
 
 import 'package:PiliPlus/utils/ios/native_tab_tools.dart';
 import 'package:PiliPlus/common/widgets/rail_page_view.dart';
-
-import 'dart:io';
 
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/home_tools_slot.dart';
@@ -35,7 +35,10 @@ import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:PiliPlus/utils/mobile_observer.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/utils/update.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nativeapi/nativeapi.dart' as nativeapi;
@@ -186,6 +189,7 @@ class _MainAppState extends PopScopeState<MainApp>
         onAction: (id) async {
           if (!mounted ||
               !(_homeRoute?.isCurrent ?? false) ||
+              _isCovered ||
               _mainController.navigationBars[_mainController
                       .selectedIndex
                       .value] !=
@@ -260,10 +264,12 @@ class _MainAppState extends PopScopeState<MainApp>
 
   Future<void> _attachNativeTabBar() async {
     final tabs = _mainController.navigationBars;
+    IOSNativeTabBar.canChangeNativeTab = () =>
+        !SmartDialog.checkExist(tag: Update.dialogTag);
     final attached = await IOSNativeTabBar.attach(
       tabs: [for (final tab in tabs) (id: tab.name, title: tab.label)],
       selected: _mainController.selectedIndex.value,
-      onSelect: _mainController.setIndex,
+      onSelect: _onSelectNativeTab,
     );
     if (!attached || !mounted) return;
     _nativeTabBarWorkers.addAll([
@@ -284,6 +290,26 @@ class _MainAppState extends PopScopeState<MainApp>
       _updateNavMode();
     });
     _scheduleHomeTools();
+  }
+
+  /// 主页面上面是否什么都没盖着，弹窗也算盖着（[_isCurrent] 只看页面）。
+  /// 不用 ModalRoute.of：它会让整个主页面在每次打开、关闭弹窗时重建
+  bool get _isCurrentRoute =>
+      IOSNativeTabBar.navigationObserver.pageOf(context)?.isCurrent ?? true;
+
+  /// 「发现新版本」是浮层，不是路由，要另外判断
+  bool get _isCovered =>
+      !_isCurrentRoute || SmartDialog.checkExist(tag: Update.dialogTag);
+
+  /// 系统标签栏在 Flutter 视图外面，弹窗的遮罩挡不住它。开着弹窗时不切换页面，
+  /// 把系统标签栏已经改掉的选中改回来
+  void _onSelectNativeTab(int index) {
+    if (!mounted) return;
+    if (!_isCovered) {
+      _mainController.setIndex(index);
+    } else {
+      IOSNativeTabBar.setSelected(_mainController.selectedIndex.value);
+    }
   }
 
   @override
@@ -315,13 +341,15 @@ class _MainAppState extends PopScopeState<MainApp>
 
   void _updateNavMode() {
     // iPhone Duo 的系统状态栏位于右侧竖条（安全区约 84pt），导航放入其中；
-    // 普通 iPhone 横屏时灵动岛一侧的安全区约 60pt，不会触发
+    // 普通 iPhone 横屏时灵动岛一侧的安全区约 60pt，不会触发。_padding 已除以
+    // 界面缩放，换算回原生 pt 再比较，否则缩小界面后普通 iPhone 也会被误认
     _mainController.useStatusBarNav =
         !_mainController.useNativeTabBar &&
         !_mainController.useSideBar &&
         IOSFoldableHelper.isIPhone &&
         _mainController.navigationBars.length > 1 &&
-        (_padding.right >= 72 || _padding.left >= 72);
+        math.max(_padding.right, _padding.left) * Pref.uiScale >=
+            IOSNativeTabBar.verticalBarMinInset;
     // 系统标签栏、竖状态栏或右侧竖栏设备接管导航时，useBottomNav 恒为真（见 MainController.useBottomNav）
     if (!_mainController.useSideBar) {
       _mainController.isPortrait = MediaQuery.isPortraitOf(context);
@@ -333,6 +361,8 @@ class _MainAppState extends PopScopeState<MainApp>
   /// 这一行（见 [HomePage]），位置用系统给的 [IOSNativeTabBar.topBarRegion]。
   /// 普通 iPhone 的最短边不到 600，不会触发
   void _updateHomeTop() {
+    // 展开与否按实际尺寸判断，和其他地方一致；MediaQuery 的尺寸已除以界面
+    // 缩放，只用来比较横竖，读它也让开合、旋转时重新判断
     final size = MediaQuery.sizeOf(context);
     final region = IOSNativeTabBar.topBarRegion.value;
     final homeTop =
@@ -342,7 +372,7 @@ class _MainAppState extends PopScopeState<MainApp>
         _mainController.useBottomNav &&
         !_mainController.useStatusBarNav &&
         size.height > size.width &&
-        size.shortestSide >= 600;
+        IOSFoldableHelper.isUnfolded;
     final next = homeTop ? region : null;
     final changed = homeTop != _mainController.homeTopInStatusBar;
     // 首页监听它，开合、旋转时即使首页自己没有重建也会切换顶栏
@@ -909,8 +939,7 @@ class _AnimatedMainTabStackState extends State<_AnimatedMainTabStack>
           fit: StackFit.expand,
           children: [
             for (var i = 0; i < widget.children.length; i++)
-              if (_activated.contains(i))
-                _buildPage(i, t, animating),
+              if (_activated.contains(i)) _buildPage(i, t, animating),
           ],
         );
       },
