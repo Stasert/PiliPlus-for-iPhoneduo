@@ -85,6 +85,25 @@ void main() {
     );
   });
 
+  test(
+    'a mountaintoys subdomain PCDN address moves to custom node without port',
+    () {
+      const pcdn =
+          'https://b-baae90cw05bolbv29i62qfsan751e.edge.mountaintoys.cn:4483'
+          '/upgcxcode/25/43/44686444325/44686444325-1-30280.m4s?os=mcdn&upsig=1';
+      expect(
+        VideoUtils.getCdnUrl([pcdn], defaultCDNService: CDNService.backupUrl),
+        'https://${CDNService.ali.host}/upgcxcode/25/43/44686444325/44686444325-1-30280.m4s?os=mcdn&upsig=1',
+      );
+      const node = 'cn-sh-ct-01-01.bilivideo.com';
+      VideoUtils.customCDNUrl = node;
+      expect(
+        VideoUtils.getCdnUrl([pcdn], defaultCDNService: CDNService.backupUrl),
+        'https://$node/upgcxcode/25/43/44686444325/44686444325-1-30280.m4s?os=mcdn&upsig=1',
+      );
+    },
+  );
+
   test('Akamai hostname must match exactly', () {
     const lookalike =
         'https://upos-hz-mirrorakam.akamaized.net.example.com/video.m4s';

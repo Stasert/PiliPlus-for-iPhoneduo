@@ -70,6 +70,7 @@ abstract final class VideoUtils {
       return false;
     }
     return lower == 'edge.mountaintoys.cn' ||
+        lower.endsWith('.edge.mountaintoys.cn') ||
         _mediaHostSuffixes.any(lower.endsWith);
   }
 
