@@ -168,7 +168,7 @@ class _MainAppState extends PopScopeState<MainApp>
         route: _homeRoute!,
         homeTools: true,
         actions: [
-          if (mine == null || !_mainController.hasHome)
+          if (tab == .home || (mine != null && !_mainController.hasHome))
             for (final tool in tools)
               NativePageAction(
                 id: tool.id,

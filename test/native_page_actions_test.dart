@@ -215,4 +215,95 @@ void main() {
     await registry.handle(owner: owner, id: 'splitRatio');
     expect(called, ['more:save', 'more:report', 'splitRatio']);
   });
+
+  test(
+    'article favorite, browser-in-more, and article-list sort menu dispatch cleanly',
+    () async {
+      late Map<String, Object> state;
+      final registry = NativePageActionRegistry(
+        onChanged: (value) => state = value,
+      );
+      final articlePage = Object();
+      final listPage = Object();
+      final called = <String>[];
+      registry
+        ..setTopPage(articlePage)
+        ..register(
+          page: articlePage,
+          actions: const [
+            NativePageAction(
+              id: 'more',
+              title: '更多',
+              symbol: 'ellipsis',
+              placement: 'topIndependent',
+              menu: [
+                NativePageMenuItem(
+                  id: 'more:openInBrowser',
+                  title: '浏览器打开',
+                  symbol: 'safari',
+                ),
+                NativePageMenuItem(
+                  id: 'more:share',
+                  title: '分享',
+                  symbol: 'square.and.arrow.up',
+                ),
+              ],
+            ),
+            NativePageAction(
+              id: 'favorite',
+              title: '收藏',
+              symbol: 'star.fill',
+              selected: true,
+              count: '12',
+            ),
+          ],
+          handler: called.add,
+        );
+      final articleOwner = state['owner'] as int;
+      final items = (state['items'] as List).cast<Map<String, Object>>();
+      expect(items.first['placement'], 'topIndependent');
+      expect(
+        (items.first['menu'] as List).map((e) => (e as Map)['id']),
+        ['more:openInBrowser', 'more:share'],
+      );
+      expect(items[1]['id'], 'favorite');
+      expect(items[1]['selected'], true);
+      await registry.handle(owner: articleOwner, id: 'more:openInBrowser');
+      await registry.handle(owner: articleOwner, id: 'favorite');
+      expect(called, ['more:openInBrowser', 'favorite']);
+
+      registry
+        ..setTopPage(listPage)
+        ..register(
+          page: listPage,
+          actions: const [
+            NativePageAction(
+              id: 'sort',
+              title: '排序方式',
+              symbol: 'arrow.up.arrow.down',
+              placement: 'topIndependent',
+              menu: [
+                NativePageMenuItem(
+                  id: 'sort:asc',
+                  title: '正序',
+                  symbol: 'checkmark',
+                ),
+                NativePageMenuItem(id: 'sort:desc', title: '倒序'),
+              ],
+            ),
+            NativePageAction(
+              id: 'openInBrowser',
+              title: '浏览器打开',
+              symbol: 'safari',
+              placement: 'topIndependent',
+            ),
+          ],
+          handler: called.add,
+        );
+      final listOwner = state['owner'] as int;
+      await registry.handle(owner: listOwner, id: 'sort:desc');
+      await registry.handle(owner: listOwner, id: 'openInBrowser');
+      expect(called.skip(2), ['sort:desc', 'openInBrowser']);
+    },
+  );
 }

@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:PiliPlus/common/widgets/appbar/rail_floating_app_bar.dart';
 import 'package:PiliPlus/common/widgets/native_comment_button.dart';
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -37,7 +40,10 @@ import 'package:PiliPlus/utils/extension/context_ext.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
+import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
+import 'package:PiliPlus/utils/ios/native_page_actions.dart';
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
@@ -94,6 +100,28 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
   UniqueKey? _centerKey;
   bool get reverse => isPortrait && _centerKey != null;
 
+  ModalRoute<dynamic>? _nativeRoute;
+  final _horizontalReplyScroll = ScrollController();
+  final List<Worker> _nativeWorkers = [];
+  bool _nativeUpdateScheduled = false;
+  bool _publishedScrollToTop = false;
+
+  Iterable<ScrollPosition> get _visibleScrollPositions sync* {
+    final primary = PrimaryScrollController.maybeOf(context);
+    if (primary != null) {
+      yield* primary.positions;
+    }
+    if (!isPortrait) {
+      yield* _horizontalReplyScroll.positions;
+    }
+  }
+
+  bool get _canScrollToTop => _visibleScrollPositions.any(
+    (position) =>
+        position.hasContentDimensions &&
+        position.pixels - position.minScrollExtent > 40,
+  );
+
   @override
   void initState() {
     final args = Get.arguments;
@@ -105,6 +133,195 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
       _centerKey = UniqueKey();
     }
     super.initState();
+    _nativeWorkers.addAll([
+      ever(controller.isLoaded, (_) => _scheduleNativeActions()),
+      ever(controller.stats, (_) => _scheduleNativeActions()),
+      ever(controller.count, (_) => _scheduleNativeActions()),
+    ]);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != _nativeRoute) {
+      if (_nativeRoute case final previous?) {
+        IOSNativeTabBar.removePageActions(previous);
+      }
+      _nativeRoute = route;
+    }
+    if (_nativeRoute != null) _publishNativeActions();
+  }
+
+  @override
+  void dispose() {
+    if (_nativeRoute case final route?) {
+      IOSNativeTabBar.removePageActions(route);
+    }
+    for (final worker in _nativeWorkers) {
+      worker.dispose();
+    }
+    _horizontalReplyScroll.dispose();
+    super.dispose();
+  }
+
+  void _scheduleNativeActions() {
+    if (_nativeUpdateScheduled) return;
+    _nativeUpdateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _nativeUpdateScheduled = false;
+      if (mounted && _nativeRoute != null) _publishNativeActions();
+    });
+  }
+
+  String? _countLabel(int? value) =>
+      value == null || value < 0 ? null : NumUtils.compactCount(value);
+
+  bool get _canShareToMsg =>
+      controller.isLoaded.value &&
+      controller.commentType == 12 &&
+      controller.stats.value != null &&
+      controller.opusData?.modules.moduleBlocked == null;
+
+  void _publishNativeActions() {
+    final route = _nativeRoute;
+    if (route == null) return;
+    final stats = controller.stats.value;
+    final loaded = controller.isLoaded.value;
+    final moreMenu = <NativePageMenuItem>[
+      NativePageMenuItem(
+        id: 'more:openInBrowser',
+        title: '浏览器打开',
+        symbol: 'safari',
+        enabled: loaded,
+      ),
+      NativePageMenuItem(
+        id: 'more:share',
+        title: '分享',
+        symbol: 'square.and.arrow.up',
+        enabled: loaded,
+      ),
+      NativePageMenuItem(
+        id: 'more:copyLink',
+        title: '复制链接',
+        symbol: 'doc.on.doc',
+        enabled: loaded,
+      ),
+      if (_canShareToMsg)
+        const NativePageMenuItem(
+          id: 'more:shareMsg',
+          title: '分享至消息',
+          symbol: 'paperplane',
+        ),
+    ];
+    _publishedScrollToTop = _canScrollToTop;
+    IOSNativeTabBar.setPageActions(
+      route: route,
+      actions: [
+        NativePageAction(
+          id: 'more',
+          title: '更多',
+          symbol: 'ellipsis',
+          placement: 'topIndependent',
+          menu: moreMenu,
+        ),
+        if (!isPortrait)
+          const NativePageAction(
+            id: 'splitRatio',
+            title: '页面比例调节',
+            symbol: 'rectangle.split.2x1',
+            placement: 'topIndependent',
+          ),
+        NativePageAction(
+          id: 'scrollToTop',
+          title: '回到顶部',
+          visible: _publishedScrollToTop,
+        ),
+        if (stats != null) ...[
+          NativePageAction(
+            id: 'like',
+            title: '点赞',
+            count: _countLabel(stats.like?.count),
+            selected: stats.like?.status ?? false,
+            selectedColor: colorScheme.primary.toARGB32(),
+          ),
+          NativePageAction(
+            id: 'favorite',
+            title: '收藏',
+            symbol: (stats.favorite?.status ?? false) ? 'star.fill' : 'star',
+            count: _countLabel(stats.favorite?.count),
+            selected: stats.favorite?.status ?? false,
+            selectedColor: colorScheme.primary.toARGB32(),
+          ),
+          NativePageAction(
+            id: 'comment',
+            title: '查看评论',
+            count: _countLabel(
+              controller.count.value >= 0
+                  ? controller.count.value
+                  : stats.comment?.count,
+            ),
+          ),
+          NativePageAction(
+            id: 'repost',
+            title: '转发',
+            count: _countLabel(stats.forward?.count),
+          ),
+        ],
+      ],
+      onAction: _onNativeAction,
+    );
+  }
+
+  bool _onPageScroll(ScrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical &&
+        _canScrollToTop != _publishedScrollToTop) {
+      _scheduleNativeActions();
+    }
+    return false;
+  }
+
+  Future<void> _scrollToTop() async {
+    final positions = _visibleScrollPositions
+        .where((position) => position.hasContentDimensions)
+        .toList();
+    await Future.wait(
+      positions.map(
+        (position) => position.animateTo(
+          position.minScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        ),
+      ),
+    );
+    if (mounted) _scheduleNativeActions();
+  }
+
+  Future<void> _onNativeAction(String id) async {
+    if (!mounted || !(_nativeRoute?.isCurrent ?? false)) return;
+    switch (id) {
+      case 'more:openInBrowser':
+        if (controller.isLoaded.value) PageUtils.inAppWebview(controller.url);
+      case 'more:share':
+        if (controller.isLoaded.value) ShareUtils.shareText(controller.url);
+      case 'more:copyLink':
+        if (controller.isLoaded.value) Utils.copyText(controller.url);
+      case 'more:shareMsg':
+        await _onShareMsg();
+      case 'splitRatio':
+        showRatioDialog();
+      case 'scrollToTop':
+        await _scrollToTop();
+      case 'like':
+        await controller.onLike();
+      case 'favorite':
+        await controller.onFav();
+      case 'comment':
+        _jumpToComment();
+      case 'repost':
+        _onRepost(null, controller.stats.value?.forward);
+    }
+    if (mounted) _scheduleNativeActions();
   }
 
   @override
@@ -122,13 +339,28 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
 
   @override
   Widget build(BuildContext context) {
-    return fabAnimWrapper(
-      child: SimpleScaffold(
-        appBar: _buildAppBar(),
-        body: ViewSafeArea.horizontal(child: _buildPage()),
-        fab: CommentFabTransition(
-          position: fabAnimation,
-          child: _buildBottom(),
+    _scheduleNativeActions();
+    final overlayHeader = RailViewportScope.of(context)?.normalizedTop ?? false;
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onPageScroll,
+      child: fabAnimWrapper(
+        child: SimpleScaffold(
+          overlayAppBar: overlayHeader,
+          appBar: Obx(
+            () => RailFloatingAppBar(
+              overlay: overlayHeader,
+              visible: controller.isLoaded.value && controller.showTitle.value,
+              child: _buildAppBar(overlayHeader),
+            ),
+          ),
+          body: ViewSafeArea.horizontal(child: _buildPage()),
+          fab: CommentFabTransition(
+            position: fabAnimation,
+            child:
+                IOSNativeTabBar.enabled && IOSNativeTabBar.rightRailDevice.value
+                ? fabButton
+                : _buildBottom(),
+          ),
         ),
       ),
     );
@@ -186,6 +418,7 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
           onRefresh: controller.onRefresh,
           child: CustomScrollView(
             key: replyStorageKey,
+            controller: _horizontalReplyScroll,
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               buildReplyHeader(),
@@ -336,65 +569,132 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
     );
   }
 
-  Widget _buildAppBar() => AppBar(
-    title: Obx(() {
-      if (controller.isLoaded.value && controller.showTitle.value) {
-        return Text(controller.summary.title!);
-      }
-      return const SizedBox.shrink();
-    }),
-    actions: [
-      const SizedBox(width: 4),
-      if (!isPortrait) ratioWidget(),
-      IconButton(
-        tooltip: '浏览器打开',
-        onPressed: () => PageUtils.inAppWebview(controller.url),
-        icon: const Icon(Icons.open_in_browser_outlined, size: 19),
-      ),
-      PopupMenuButton(
-        icon: const Icon(Icons.more_vert, size: 19),
-        itemBuilder: (BuildContext context) => <PopupMenuEntry>[
-          PopupMenuItem(
-            onTap: () => ShareUtils.shareText(controller.url),
-            child: const Row(
-              spacing: 10,
-              mainAxisSize: .min,
-              children: [
-                Icon(Icons.share_outlined, size: 19),
-                Text('分享'),
-              ],
-            ),
+  PreferredSizeWidget _buildAppBar(bool overlayHeader) {
+    final hasNativeActions = IOSNativeTabBar.hasNativeActions(context);
+    final hasNativeBack = IOSNativeTabBar.hasNativeBack(context);
+    if (overlayHeader) {
+      final topInset = MediaQuery.paddingOf(context).top;
+      final horizontalPad = railPageInsets(
+        context,
+        const EdgeInsets.symmetric(horizontal: 12),
+      );
+      final title = Padding(
+        padding: EdgeInsets.only(
+          left: horizontalPad.left,
+          right: horizontalPad.right,
+          top: topInset + 12,
+          bottom: 10,
+        ),
+        child: Obx(() {
+          if (controller.isLoaded.value && controller.showTitle.value) {
+            return Text(
+              controller.summary.title ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            );
+          }
+          return const SizedBox.shrink();
+        }),
+      );
+      return PreferredSize(
+        preferredSize: Size.fromHeight(topInset + 48),
+        child: ViewSafeArea.horizontal(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final maxWidth = constraints.maxWidth;
+              final double pad;
+              final double colWidth;
+              if (isPortrait) {
+                pad = math.max(maxWidth / 2 - Grid.smallCardWidth, 0.0);
+                colWidth = maxWidth - 2 * pad;
+              } else {
+                pad = 0.0;
+                colWidth = maxWidth * controller.ratio;
+              }
+              final headerBar = Material(
+                color: colorScheme.surface,
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: Padding(
+                    padding: EdgeInsets.only(left: pad),
+                    child: SizedBox(width: colWidth, child: title),
+                  ),
+                ),
+              );
+              if (isPortrait) {
+                return headerBar;
+              }
+              return Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(width: pad + colWidth, child: headerBar),
+              );
+            },
           ),
-          PopupMenuItem(
-            onTap: () => Utils.copyText(controller.url),
-            child: const Row(
-              spacing: 10,
-              mainAxisSize: .min,
-              children: [
-                Icon(Icons.copy_rounded, size: 19),
-                Text('复制链接'),
-              ],
-            ),
-          ),
-          if (controller.commentType == 12 &&
-              controller.stats.value != null &&
-              controller.opusData?.modules.moduleBlocked == null)
-            PopupMenuItem(
-              onTap: _onShareMsg,
-              child: const Row(
-                spacing: 10,
-                mainAxisSize: .min,
-                children: [
-                  Icon(Icons.forward_to_inbox, size: 19),
-                  Text('分享至消息'),
+        ),
+      );
+    }
+    return AppBar(
+      automaticallyImplyLeading: !hasNativeBack,
+      title: Obx(() {
+        if (controller.isLoaded.value && controller.showTitle.value) {
+          return Text(controller.summary.title!);
+        }
+        return const SizedBox.shrink();
+      }),
+      actions: hasNativeActions
+          ? null
+          : [
+              const SizedBox(width: 4),
+              if (!isPortrait) ratioWidget(),
+              IconButton(
+                tooltip: '浏览器打开',
+                onPressed: () => PageUtils.inAppWebview(controller.url),
+                icon: const Icon(Icons.open_in_browser_outlined, size: 19),
+              ),
+              PopupMenuButton(
+                icon: const Icon(Icons.more_vert, size: 19),
+                itemBuilder: (BuildContext context) => <PopupMenuEntry>[
+                  PopupMenuItem(
+                    onTap: () => ShareUtils.shareText(controller.url),
+                    child: const Row(
+                      spacing: 10,
+                      mainAxisSize: .min,
+                      children: [
+                        Icon(Icons.share_outlined, size: 19),
+                        Text('分享'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    onTap: () => Utils.copyText(controller.url),
+                    child: const Row(
+                      spacing: 10,
+                      mainAxisSize: .min,
+                      children: [
+                        Icon(Icons.copy_rounded, size: 19),
+                        Text('复制链接'),
+                      ],
+                    ),
+                  ),
+                  if (_canShareToMsg)
+                    PopupMenuItem(
+                      onTap: _onShareMsg,
+                      child: const Row(
+                        spacing: 10,
+                        mainAxisSize: .min,
+                        children: [
+                          Icon(Icons.forward_to_inbox, size: 19),
+                          Text('分享至消息'),
+                        ],
+                      ),
+                    ),
                 ],
               ),
-            ),
-        ],
-      ),
-      const SizedBox(width: 6),
-    ],
-  );
+              const SizedBox(width: 6),
+            ],
+    );
+  }
 
   Future<void> _onShareMsg() async {
     final summary = controller.summary;
@@ -561,7 +861,7 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
     );
   }
 
-  void _onRepost(BuildContext btnContext, DynamicStat? forward) {
+  void _onRepost(BuildContext? btnContext, DynamicStat? forward) {
     if (controller.opusData == null &&
         controller.articleData?.dynIdStr == null) {
       SmartDialog.showToast('err: ${controller.id}');
@@ -587,7 +887,9 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
             ? null
             : () {
                 forward.count += 1;
-                btnContext.refresh();
+                btnContext?.refresh();
+                controller.stats.refresh();
+                _scheduleNativeActions();
               },
       ),
     );

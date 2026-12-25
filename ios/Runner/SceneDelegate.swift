@@ -1051,9 +1051,11 @@ private struct DuoGlassControls: View {
       VStack(spacing: action.count == nil ? 0 : 3) {
         Image(systemName: action.symbol)
           .font(.system(size: 18.5))
-          .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+          .contentTransition(.identity)
+          .transaction { $0.animation = nil }
         if let count = action.count {
           Text(count).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+            .transaction { $0.animation = nil }
         }
       }
       .foregroundStyle(Color(uiColor: action.color))
@@ -1106,6 +1108,7 @@ private struct DuoGlassControls: View {
           .font(.system(size: 9, weight: .semibold))
           .foregroundStyle(.white).padding(.horizontal, 4)
           .background(.red, in: Capsule()).allowsHitTesting(false)
+          .transaction { $0.animation = nil }
       }
     }
     // Apple documents interactive() as providing the same fluid reaction as
@@ -1266,7 +1269,7 @@ private final class DuoGlassHost: UIView {
     let state = model.state
     guard state.visible, state.enabled, point.x >= 0, point.x <= 44 else { return false }
     var y = state.commands.reduce(CGFloat.zero) { $0 + $1.height }
-    if point.y >= 0 && point.y <= y { return true }
+    if y > 0 && point.y >= 0 && point.y <= y { return true }
     if let fullscreen = state.fullscreen {
       let top = y + 12
       let bottom = top + fullscreen.height
@@ -2427,11 +2430,12 @@ final class NativePageNavigationController: UINavigationController {
     let rootHeight = CGFloat(rootCommands.count) * 44
     let height: CGFloat = detailCommands ? (displayedBackOnly ? 44 : 88) : rootHeight
     displayedGroupHeight = height
-    glassCommands.isUserInteractionEnabled = railTransition == nil
-    glassCommands.accessibilityElementsHidden = railTransition != nil
     let hasFullscreen = returningToRoot ? false : (railTransition == nil || railTransition?.returning == true
       ? pageActions.contains { $0["id"] as? String == "fullscreen" } : transitionHasFullscreen)
     fullscreenRequestedVisible = hasFullscreen && detailCommands
+    let hasTopGlass = detailCommands || !rootCommands.isEmpty || fullscreenRequestedVisible
+    glassCommands.isUserInteractionEnabled = railTransition == nil && hasTopGlass
+    glassCommands.accessibilityElementsHidden = railTransition != nil || !hasTopGlass
     publishCommandGlass(detail: detailCommands, backOnly: displayedBackOnly,
       rootCommands: rootCommands, overflow: overflow)
     // Fixed host bounds leave room for outgoing glass to dematerialize and
@@ -2680,6 +2684,7 @@ final class NativePageNavigationController: UINavigationController {
     case "fullscreen": symbol = "arrow.up.left.and.arrow.down.right"
     case "mine": symbol = "person.crop.circle"
     case "like": symbol = selected ? "hand.thumbsup.fill" : "hand.thumbsup"
+    case "favorite": symbol = selected ? "star.fill" : "star"
     case "comment": symbol = "bubble.right"
     case "repost": symbol = "arrowshape.turn.up.right"
     case "share": symbol = "square.and.arrow.up"
@@ -2687,6 +2692,8 @@ final class NativePageNavigationController: UINavigationController {
     case "compose": symbol = "square.and.pencil"
     case "scrollToTop": symbol = "arrow.up.to.line"
     case "splitRatio": symbol = "rectangle.split.2x1"
+    case "openInBrowser": symbol = "safari"
+    case "sort": symbol = "arrow.up.arrow.down"
     case "more": symbol = "ellipsis"
     default: symbol = "ellipsis"
     }
@@ -2723,7 +2730,7 @@ final class NativePageNavigationController: UINavigationController {
   }
 
   private func makeToolbarItems(_ descriptors: [[String: Any]], owner: Int) -> [UIBarButtonItem] {
-    let grouped = descriptors.filter { $0["count"] != nil || ["like", "comment", "repost", "share"].contains($0["id"] as? String ?? "") }
+    let grouped = descriptors.filter { $0["count"] != nil || ["like", "favorite", "comment", "repost", "share"].contains($0["id"] as? String ?? "") }
     let groupedIDs = Set(grouped.compactMap { $0["id"] as? String })
     var result = [UIBarButtonItem]()
     var inserted = false

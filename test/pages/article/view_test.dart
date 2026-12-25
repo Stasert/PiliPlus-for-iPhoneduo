@@ -4,6 +4,7 @@ import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/pages/article/controller.dart';
 import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/video/reply/widgets/reply_item_grpc.dart';
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -178,5 +179,35 @@ void main() {
     await tester.changeSize(foldedPortrait);
     expect(body(tester).pixels, offset);
     expect(top(tester, paragraph(15)), lessThan(top(tester, paragraph(16))));
+  });
+
+  testWidgets('原生竖栏接管操作时隐藏专栏页顶栏动作按钮', (tester) async {
+    IOSNativeTabBar.pageActionsVisible.value = false;
+    addTearDown(() => IOSNativeTabBar.pageActionsVisible.value = false);
+    await open(tester, foldedPortrait);
+    expect(find.byTooltip('浏览器打开'), findsOneWidget);
+
+    Get.delete<ArticleController>(tag: 'opus1', force: true);
+    IOSNativeTabBar.pageActionsVisible.value = true;
+    await tester.pumpWidget(
+      NativePageActionsScope(
+        child: GetMaterialApp(
+          home: const SizedBox.shrink(),
+          getPages: [
+            GetPage(
+              name: '/articlePage',
+              page: () {
+                Get.put<ArticleController>(_ArticleController(), tag: 'opus1');
+                return const ArticlePage();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    Get.toNamed('/articlePage', arguments: {'id': '1', 'type': ArticleType.opus});
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('浏览器打开'), findsNothing);
+    expect(find.byIcon(Icons.more_vert), findsNothing);
   });
 }

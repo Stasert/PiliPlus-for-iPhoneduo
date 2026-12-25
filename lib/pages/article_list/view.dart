@@ -12,6 +12,7 @@ import 'package:PiliPlus/pages/article_list/controller.dart';
 import 'package:PiliPlus/pages/article_list/widgets/item.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/grid.dart';
+import 'package:PiliPlus/utils/ios/native_page_actions.dart';
 import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -34,28 +35,151 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
 
   bool _reverse = false;
   late ColorScheme colorScheme;
+  ModalRoute<dynamic>? _nativeRoute;
+  final _scrollController = ScrollController();
+  bool _nativeUpdateScheduled = false;
+  bool _publishedScrollToTop = false;
+
+  bool get _canScrollToTop => _scrollController.positions.any(
+    (position) =>
+        position.hasContentDimensions &&
+        position.pixels - position.minScrollExtent > 40,
+  );
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     colorScheme = ColorScheme.of(context);
+    final route = ModalRoute.of(context);
+    if (route != _nativeRoute) {
+      if (_nativeRoute case final previous?) {
+        IOSNativeTabBar.removePageActions(previous);
+      }
+      _nativeRoute = route;
+    }
+    if (_nativeRoute != null) _publishNativeActions();
+  }
+
+  @override
+  void dispose() {
+    if (_nativeRoute case final route?) {
+      IOSNativeTabBar.removePageActions(route);
+    }
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scheduleNativeActions() {
+    if (_nativeUpdateScheduled) return;
+    _nativeUpdateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _nativeUpdateScheduled = false;
+      if (mounted && _nativeRoute != null) _publishNativeActions();
+    });
+  }
+
+  void _publishNativeActions() {
+    final route = _nativeRoute;
+    if (route == null) return;
+    _publishedScrollToTop = _canScrollToTop;
+    IOSNativeTabBar.setPageActions(
+      route: route,
+      actions: [
+        NativePageAction(
+          id: 'sort',
+          title: '排序方式',
+          symbol: 'arrow.up.arrow.down',
+          placement: 'topIndependent',
+          menu: [
+            NativePageMenuItem(
+              id: 'sort:asc',
+              title: '正序',
+              symbol: !_reverse ? 'checkmark' : null,
+            ),
+            NativePageMenuItem(
+              id: 'sort:desc',
+              title: '倒序',
+              symbol: _reverse ? 'checkmark' : null,
+            ),
+          ],
+        ),
+        const NativePageAction(
+          id: 'openInBrowser',
+          title: '浏览器打开',
+          symbol: 'safari',
+          placement: 'topIndependent',
+        ),
+        NativePageAction(
+          id: 'scrollToTop',
+          title: '回到顶部',
+          visible: _publishedScrollToTop,
+        ),
+      ],
+      onAction: _onNativeAction,
+    );
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical &&
+        _canScrollToTop != _publishedScrollToTop) {
+      _scheduleNativeActions();
+    }
+    return false;
+  }
+
+  Future<void> _scrollToTop() async {
+    final positions = _scrollController.positions
+        .where((position) => position.hasContentDimensions)
+        .toList();
+    await Future.wait(
+      positions.map(
+        (position) => position.animateTo(
+          position.minScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        ),
+      ),
+    );
+    if (mounted) _scheduleNativeActions();
+  }
+
+  Future<void> _onNativeAction(String id) async {
+    if (!mounted || !(_nativeRoute?.isCurrent ?? false)) return;
+    switch (id) {
+      case 'sort:asc':
+        if (_reverse) setState(() => _reverse = false);
+      case 'sort:desc':
+        if (!_reverse) setState(() => _reverse = true);
+      case 'openInBrowser':
+        PageUtils.inAppWebview(
+          '${HttpString.baseUrl}/read/mobile-readlist/rl${_controller.id}',
+        );
+      case 'scrollToTop':
+        await _scrollToTop();
+    }
+    if (mounted) _scheduleNativeActions();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      child: refreshIndicator(
-        onRefresh: _controller.onRefresh,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            Obx(() => _buildHeader(_controller.list.value)),
-            ViewSliverSafeArea.all(
-              sliver: Obx(
-                () => _buildBody(_controller.loadingState.value),
+    _scheduleNativeActions();
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: Material(
+        child: refreshIndicator(
+          onRefresh: _controller.onRefresh,
+          child: CustomScrollView(
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              Obx(() => _buildHeader(_controller.list.value)),
+              ViewSliverSafeArea.all(
+                sliver: Obx(
+                  () => _buildBody(_controller.loadingState.value),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -108,7 +232,10 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
       text: '  |  ',
       style: TextStyle(color: colorScheme.outlineVariant),
     );
+    final hasNativeBack = IOSNativeTabBar.hasNativeBack(context);
+    final hasNativeActions = IOSNativeTabBar.hasNativeActions(context);
     return SliverAppBar.medium(
+      automaticallyImplyLeading: !hasNativeBack,
       title: Text(item.name!),
       pinned: true,
       expandedHeight: kToolbarHeight + 127,
@@ -211,28 +338,30 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
           ),
         ),
       ),
-      actions: [
-        PopupMenuButton<bool>(
-          icon: _reverse
-              ? const Icon(MdiIcons.sortNumericDescending)
-              : const Icon(MdiIcons.sortNumericAscending),
-          initialValue: _reverse,
-          tooltip: '排序方式',
-          onSelected: (value) => setState(() => _reverse = value),
-          itemBuilder: (context) => const [
-            PopupMenuItem(value: false, child: Text('正序')),
-            PopupMenuItem(value: true, child: Text('倒序')),
-          ],
-        ),
-        IconButton(
-          tooltip: '浏览器打开',
-          onPressed: () => PageUtils.inAppWebview(
-            '${HttpString.baseUrl}/read/mobile-readlist/rl${_controller.id}',
-          ),
-          icon: const Icon(Icons.open_in_browser_outlined, size: 19),
-        ),
-        const SizedBox(width: 10),
-      ],
+      actions: hasNativeActions
+          ? null
+          : [
+              PopupMenuButton<bool>(
+                icon: _reverse
+                    ? const Icon(MdiIcons.sortNumericDescending)
+                    : const Icon(MdiIcons.sortNumericAscending),
+                initialValue: _reverse,
+                tooltip: '排序方式',
+                onSelected: (value) => setState(() => _reverse = value),
+                itemBuilder: (context) => const [
+                  PopupMenuItem(value: false, child: Text('正序')),
+                  PopupMenuItem(value: true, child: Text('倒序')),
+                ],
+              ),
+              IconButton(
+                tooltip: '浏览器打开',
+                onPressed: () => PageUtils.inAppWebview(
+                  '${HttpString.baseUrl}/read/mobile-readlist/rl${_controller.id}',
+                ),
+                icon: const Icon(Icons.open_in_browser_outlined, size: 19),
+              ),
+              const SizedBox(width: 10),
+            ],
     );
   }
 }
