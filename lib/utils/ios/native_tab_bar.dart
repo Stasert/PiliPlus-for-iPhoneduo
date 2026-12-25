@@ -114,6 +114,7 @@ abstract final class IOSNativeTabBar {
   static StreamSubscription<Object?>? _hideTopBarSubscription;
   static final nativeTopTabBarTop = ValueNotifier<double?>(null);
   static final nativeTopChromeBottom = ValueNotifier<double?>(null);
+  static final nativeSearchBarBottom = ValueNotifier<double?>(null);
   static final innerPortraitTopMetrics = ValueNotifier<Map<String, double>>(
     const {},
   );
@@ -401,6 +402,8 @@ abstract final class IOSNativeTabBar {
 
   static void setTopRoute(Route<dynamic>? route) {
     _comments.setTopPage(route);
+    _activeSearchRoute = route;
+    _syncSearchBar();
     final path = Uri.tryParse(route?.settings.name ?? '')?.path;
     _isVideoRoute =
         route is PageRoute && {'/videoV', '/VideoDetailPageV'}.contains(path);
@@ -482,6 +485,113 @@ abstract final class IOSNativeTabBar {
     } on MissingPluginException {
       // Older iOS and non-iPhone devices keep their Flutter navigation.
     }
+  }
+
+  static int _nextSearchBarOwner = 1;
+  static Route<dynamic>? _activeSearchRoute;
+  static final Map<int, _NativeSearchBarEntry> _searchBarsByOwner = {};
+  static int? _lastSentSearchOwner;
+  static bool _lastSentSearchVisible = false;
+
+  static int registerSearchBar({
+    required Route<dynamic> route,
+    required bool editable,
+    required String text,
+    String? hintText,
+    bool showUid = false,
+    bool autoFocus = false,
+    ValueChanged<String>? onChanged,
+    ValueChanged<String>? onSubmitted,
+    VoidCallback? onCleared,
+    VoidCallback? onUidTap,
+    VoidCallback? onTap,
+  }) {
+    final owner = _nextSearchBarOwner++;
+    _searchBarsByOwner[owner] = _NativeSearchBarEntry(
+      owner: owner,
+      route: route,
+      editable: editable,
+      text: text,
+      hintText: hintText ?? '搜索',
+      showUid: showUid,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      onCleared: onCleared,
+      onUidTap: onUidTap,
+      onTap: onTap,
+    );
+    _syncSearchBar(focusRequest: autoFocus);
+    return owner;
+  }
+
+  static void updateSearchBar(
+    int owner, {
+    String? text,
+    String? hintText,
+    bool? showUid,
+    bool? editable,
+    bool requestFocus = false,
+    bool resignFocus = false,
+  }) {
+    final entry = _searchBarsByOwner[owner];
+    if (entry == null) return;
+    if (text != null) entry.text = text;
+    if (hintText != null) entry.hintText = hintText;
+    if (showUid != null) entry.showUid = showUid;
+    if (editable != null) entry.editable = editable;
+    _syncSearchBar(focusRequest: requestFocus, resignRequest: resignFocus);
+  }
+
+  static void unregisterSearchBar(int owner) {
+    if (_searchBarsByOwner.remove(owner) != null) {
+      _syncSearchBar(resignRequest: _lastSentSearchOwner == owner);
+    }
+  }
+
+  static _NativeSearchBarEntry? _currentSearchBarEntry() {
+    final active = _activeSearchRoute;
+    if (active != null) {
+      for (final entry in _searchBarsByOwner.values) {
+        if (identical(entry.route, active)) return entry;
+      }
+      return null;
+    }
+    for (final entry in _searchBarsByOwner.values) {
+      if (entry.route.isCurrent) return entry;
+    }
+    return null;
+  }
+
+  static void _syncSearchBar({
+    bool focusRequest = false,
+    bool resignRequest = false,
+  }) {
+    if (!isAvailable) return;
+    final entry = _currentSearchBarEntry();
+    final visible = entry != null && usesDuoGlassChrome;
+    if (!visible) {
+      if (!_lastSentSearchVisible && !resignRequest) return;
+      _lastSentSearchVisible = false;
+      _lastSentSearchOwner = null;
+      _invokeNavigation('setSearchBar', {
+        'visible': false,
+        'owner': 0,
+        'resignRequest': true,
+      });
+      return;
+    }
+    _lastSentSearchVisible = true;
+    _lastSentSearchOwner = entry.owner;
+    _invokeNavigation('setSearchBar', {
+      'visible': true,
+      'owner': entry.owner,
+      'editable': entry.editable,
+      'text': entry.text,
+      'hint': entry.hintText,
+      'showUid': entry.showUid,
+      'focusRequest': focusRequest,
+      'resignRequest': resignRequest,
+    });
   }
 
   static Map<String, Object>? _surfaceAppearance;
@@ -613,8 +723,10 @@ abstract final class IOSNativeTabBar {
           homeToolsAvailable.acknowledgeVisibility(call.arguments as bool);
         case 'rightRailDevice':
           if (call.arguments == true) rightRailDevice.value = true;
+          _syncSearchBar();
         case 'innerPortrait':
           innerPortrait.value = call.arguments == true;
+          _syncSearchBar();
         case 'back':
           await onBack?.call();
         case 'home':
@@ -678,6 +790,52 @@ abstract final class IOSNativeTabBar {
           }
         case 'verticalBarHidden':
           verticalBarHidden.value = call.arguments as bool;
+        case 'searchTextChanged':
+          final args = Map<Object?, Object?>.from(call.arguments as Map);
+          final owner = args['owner'] as int?;
+          final text = args['text'] as String?;
+          if (owner != null && text != null) {
+            final entry = _searchBarsByOwner[owner];
+            if (entry != null) {
+              entry.text = text;
+              entry.onChanged?.call(text);
+            }
+          }
+        case 'searchSubmitted':
+          final args = Map<Object?, Object?>.from(call.arguments as Map);
+          final owner = args['owner'] as int?;
+          final text = args['text'] as String?;
+          if (owner != null && text != null) {
+            final entry = _searchBarsByOwner[owner];
+            if (entry != null) {
+              entry.text = text;
+              entry.onSubmitted?.call(text);
+            }
+          }
+        case 'searchCleared':
+          final owner = call.arguments as int?;
+          if (owner != null) {
+            final entry = _searchBarsByOwner[owner];
+            if (entry != null) {
+              entry.text = '';
+              entry.onCleared?.call();
+            }
+          }
+        case 'searchUidTapped':
+          final owner = call.arguments as int?;
+          if (owner != null) {
+            _searchBarsByOwner[owner]?.onUidTap?.call();
+          }
+        case 'searchBarTapped':
+          final owner = call.arguments as int?;
+          if (owner != null) {
+            _searchBarsByOwner[owner]?.onTap?.call();
+          }
+        case 'searchBarBottom':
+          final bottom = (call.arguments as num?)?.toDouble();
+          if (bottom != null && bottom.isFinite) {
+            nativeSearchBarBottom.value = bottom;
+          }
       }
     });
     try {
@@ -1479,4 +1637,32 @@ class TopBarRegion {
 
   @override
   int get hashCode => Object.hash(height, padding, extent, center, minTop);
+}
+
+final class _NativeSearchBarEntry {
+  _NativeSearchBarEntry({
+    required this.owner,
+    required this.route,
+    required this.editable,
+    required this.text,
+    required this.hintText,
+    required this.showUid,
+    this.onChanged,
+    this.onSubmitted,
+    this.onCleared,
+    this.onUidTap,
+    this.onTap,
+  });
+
+  final int owner;
+  final Route<dynamic> route;
+  bool editable;
+  String text;
+  String hintText;
+  bool showUid;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final VoidCallback? onCleared;
+  final VoidCallback? onUidTap;
+  final VoidCallback? onTap;
 }

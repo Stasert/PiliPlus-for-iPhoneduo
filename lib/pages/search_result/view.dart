@@ -10,6 +10,8 @@ import 'package:PiliPlus/pages/search_panel/pgc/view.dart';
 import 'package:PiliPlus/pages/search_panel/user/view.dart';
 import 'package:PiliPlus/pages/search_panel/video/view.dart';
 import 'package:PiliPlus/pages/search_result/controller.dart';
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,6 +29,15 @@ class _SearchResultPageState extends State<SearchResultPage>
   final String _tag = DateTime.now().millisecondsSinceEpoch.toString();
   final bool _isFromSearch = Get.arguments?['fromSearch'] ?? false;
   SSearchController? sSearchController;
+  int? _nativeSearchOwner;
+  Route<dynamic>? _resultRoute;
+  late final Listenable _nativeChromeListenable = Listenable.merge([
+    IOSNativeTabBar.enabledNotifier,
+    IOSNativeTabBar.rightRailDevice,
+    IOSNativeTabBar.innerPortrait,
+    IOSNativeTabBar.nativeSearchBarBottom,
+    IOSNativeTabBar.nativeTopChromeBottom,
+  ]);
 
   @override
   void initState() {
@@ -49,12 +60,49 @@ class _SearchResultPageState extends State<SearchResultPage>
     }
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null && !identical(route, _resultRoute)) {
+      if (_nativeSearchOwner != null) {
+        IOSNativeTabBar.unregisterSearchBar(_nativeSearchOwner!);
+        _nativeSearchOwner = null;
+      }
+      _resultRoute = route;
+      if (IOSNativeTabBar.isAvailable) {
+        _nativeSearchOwner = IOSNativeTabBar.registerSearchBar(
+          route: route,
+          editable: false,
+          text: _searchResultController.keyword,
+          hintText: '搜索',
+          onTap: _onTapSearchBar,
+        );
+      }
+    }
+  }
+
+  void _onTapSearchBar() {
+    if (_isFromSearch) {
+      Get.back(result: true);
+    } else {
+      Get.offNamed(
+        '/search',
+        parameters: {'text': _searchResultController.keyword},
+      );
+    }
+  }
+
   void listener() {
     sSearchController?.initIndex = _tabController.index;
   }
 
   @override
   void dispose() {
+    if (_nativeSearchOwner != null) {
+      IOSNativeTabBar.unregisterSearchBar(_nativeSearchOwner!);
+      _nativeSearchOwner = null;
+    }
     _tabController
       ..removeListener(listener)
       ..dispose();
@@ -64,130 +112,143 @@ class _SearchResultPageState extends State<SearchResultPage>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return SimpleScaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: true,
-        shape: Border(
-          bottom: BorderSide(
-            color: theme.dividerColor.withValues(alpha: 0.08),
-            width: 1,
-          ),
-        ),
-        title: GestureDetector(
-          onTap: () {
-            if (_isFromSearch) {
-              Get.back(result: true);
-            } else {
-              Get.offNamed(
-                '/search',
-                parameters: {'text': _searchResultController.keyword},
-              );
-            }
-          },
-          behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: double.infinity,
-            child: Text(
-              _searchResultController.keyword,
-              style: theme.textTheme.titleMedium,
-              maxLines: 1,
+    return ListenableBuilder(
+      listenable: _nativeChromeListenable,
+      builder: (context, _) {
+        final useNativeGlassSearch = IOSNativeTabBar.usesDuoGlassChrome;
+        final scale = Pref.uiScale;
+        final topClearance = useNativeGlassSearch
+            ? (IOSNativeTabBar.nativeSearchBarBottom.value ??
+                      IOSNativeTabBar.nativeTopChromeBottom.value ??
+                      (MediaQuery.paddingOf(context).top * scale + 44)) /
+                  scale +
+              8
+            : 0.0;
+
+        return SimpleScaffold(
+          appBar: useNativeGlassSearch
+              ? null
+              : AppBar(
+                  automaticallyImplyLeading: true,
+                  shape: Border(
+                    bottom: BorderSide(
+                      color: theme.dividerColor.withValues(alpha: 0.08),
+                      width: 1,
+                    ),
+                  ),
+                  title: GestureDetector(
+                    onTap: _onTapSearchBar,
+                    behavior: HitTestBehavior.opaque,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Text(
+                        _searchResultController.keyword,
+                        style: theme.textTheme.titleMedium,
+                        maxLines: 1,
+                      ),
+                    ),
+                  ),
+                ),
+          body: ViewSafeArea.horizontal(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (topClearance > 0) SizedBox(height: topClearance),
+                TabBar(
+                  overlayColor: const WidgetStatePropertyAll(
+                    Colors.transparent,
+                  ),
+                  splashFactory: NoSplash.splashFactory,
+                  padding: const EdgeInsets.only(top: 4, left: 8, right: 8),
+                  controller: _tabController,
+                  tabs: SearchType.actives
+                      .map(
+                        (item) => Obx(() {
+                          int count = _searchResultController.count[item.index];
+                          return Tab(
+                            text:
+                                '${item.label}${count != -1 ? ' ${count > 99 ? '99+' : count}' : ''}',
+                          );
+                        }),
+                      )
+                      .toList(),
+                  isScrollable: true,
+                  indicatorWeight: 0,
+                  indicatorPadding: const EdgeInsets.symmetric(
+                    horizontal: 3,
+                    vertical: 8,
+                  ),
+                  indicator: BoxDecoration(
+                    color: theme.colorScheme.secondaryContainer,
+                    borderRadius: const BorderRadius.all(Radius.circular(20)),
+                  ),
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  labelColor: theme.colorScheme.onSecondaryContainer,
+                  labelStyle:
+                      TabBarTheme.of(
+                        context,
+                      ).labelStyle?.copyWith(fontSize: 13) ??
+                      const TextStyle(fontSize: 13),
+                  dividerColor: Colors.transparent,
+                  dividerHeight: 0,
+                  unselectedLabelColor: theme.colorScheme.outline,
+                  tabAlignment: TabAlignment.start,
+                  onTap: (index) {
+                    if (!_tabController.indexIsChanging) {
+                      if (_searchResultController.toTopIndex.value == index) {
+                        _searchResultController.toTopIndex.refresh();
+                      } else {
+                        _searchResultController.toTopIndex.value = index;
+                      }
+                    }
+                  },
+                ),
+                Expanded(
+                  child: tabBarView(
+                    controller: _tabController,
+                    children: SearchType.actives
+                        .map(
+                          (item) => switch (item) {
+                            .all => SearchAllPanel(
+                              tag: _tag,
+                              searchType: item,
+                              keyword: _searchResultController.keyword,
+                            ),
+                            .video => SearchVideoPanel(
+                              tag: _tag,
+                              searchType: item,
+                              keyword: _searchResultController.keyword,
+                            ),
+                            .media_bangumi || .media_ft => SearchPgcPanel(
+                              tag: _tag,
+                              searchType: item,
+                              keyword: _searchResultController.keyword,
+                            ),
+                            .live_room => SearchLivePanel(
+                              tag: _tag,
+                              searchType: item,
+                              keyword: _searchResultController.keyword,
+                            ),
+                            .bili_user => SearchUserPanel(
+                              tag: _tag,
+                              searchType: item,
+                              keyword: _searchResultController.keyword,
+                            ),
+                            .article => SearchArticlePanel(
+                              tag: _tag,
+                              searchType: item,
+                              keyword: _searchResultController.keyword,
+                            ),
+                          },
+                        )
+                        .toList(),
+                  ),
+                ),
+              ],
             ),
           ),
-        ),
-      ),
-      body: ViewSafeArea.horizontal(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TabBar(
-              overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-              splashFactory: NoSplash.splashFactory,
-              padding: const EdgeInsets.only(top: 4, left: 8, right: 8),
-              controller: _tabController,
-              tabs: SearchType.actives
-                  .map(
-                    (item) => Obx(() {
-                      int count = _searchResultController.count[item.index];
-                      return Tab(
-                        text:
-                            '${item.label}${count != -1 ? ' ${count > 99 ? '99+' : count}' : ''}',
-                      );
-                    }),
-                  )
-                  .toList(),
-              isScrollable: true,
-              indicatorWeight: 0,
-              indicatorPadding: const EdgeInsets.symmetric(
-                horizontal: 3,
-                vertical: 8,
-              ),
-              indicator: BoxDecoration(
-                color: theme.colorScheme.secondaryContainer,
-                borderRadius: const BorderRadius.all(Radius.circular(20)),
-              ),
-              indicatorSize: TabBarIndicatorSize.tab,
-              labelColor: theme.colorScheme.onSecondaryContainer,
-              labelStyle:
-                  TabBarTheme.of(context).labelStyle?.copyWith(fontSize: 13) ??
-                  const TextStyle(fontSize: 13),
-              dividerColor: Colors.transparent,
-              dividerHeight: 0,
-              unselectedLabelColor: theme.colorScheme.outline,
-              tabAlignment: TabAlignment.start,
-              onTap: (index) {
-                if (!_tabController.indexIsChanging) {
-                  if (_searchResultController.toTopIndex.value == index) {
-                    _searchResultController.toTopIndex.refresh();
-                  } else {
-                    _searchResultController.toTopIndex.value = index;
-                  }
-                }
-              },
-            ),
-            Expanded(
-              child: tabBarView(
-                controller: _tabController,
-                children: SearchType.actives
-                    .map(
-                      (item) => switch (item) {
-                        .all => SearchAllPanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                        .video => SearchVideoPanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                        .media_bangumi || .media_ft => SearchPgcPanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                        .live_room => SearchLivePanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                        .bili_user => SearchUserPanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                        .article => SearchArticlePanel(
-                          tag: _tag,
-                          searchType: item,
-                          keyword: _searchResultController.keyword,
-                        ),
-                      },
-                    )
-                    .toList(),
-              ),
-            ),
-          ],
-        ),
-      ),
+        );
+      },
     );
   }
 }

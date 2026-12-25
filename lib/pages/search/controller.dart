@@ -86,6 +86,8 @@ class SSearchController extends GetxController
 
   final searchFocusNode = FocusNode();
   final controller = TextEditingController();
+  VoidCallback? onNativeFocusRequest;
+  VoidCallback? onNativeUnfocusRequest;
   final _baseCtr = Get.putOrFind(BaseSearchController.new);
 
   String? hintText;
@@ -156,6 +158,7 @@ class SSearchController extends GetxController
       controller.clear();
       if (searchSuggestion) searchSuggestList.clear();
       searchFocusNode.requestFocus();
+      onNativeFocusRequest?.call();
       showUidBtn.value = false;
     } else {
       Get.back();
@@ -186,12 +189,14 @@ class SSearchController extends GetxController
     }
 
     searchFocusNode.unfocus();
+    onNativeUnfocusRequest?.call();
     Get.toNamed(
       '/searchResult',
       parameters: {'tag': tag, 'keyword': text},
       arguments: {'initIndex': initIndex, 'fromSearch': true},
     )?.then((val) {
       searchFocusNode.requestFocus();
+      onNativeFocusRequest?.call();
       if (val is bool && val) {
         onValueChanged(text);
       }

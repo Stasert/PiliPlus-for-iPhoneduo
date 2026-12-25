@@ -219,6 +219,24 @@ class SceneDelegate: FlutterSceneDelegate {
       navigation.onInnerPortraitTopMetricsChange = { [weak tabs] metrics in
         tabs?.notifyInnerPortraitTopMetrics(metrics)
       }
+      navigation.onSearchTextChanged = { [weak tabs] owner, text in
+        tabs?.notifySearchTextChanged(owner: owner, text: text)
+      }
+      navigation.onSearchSubmitted = { [weak tabs] owner, text in
+        tabs?.notifySearchSubmitted(owner: owner, text: text)
+      }
+      navigation.onSearchCleared = { [weak tabs] owner in
+        tabs?.notifySearchCleared(owner: owner)
+      }
+      navigation.onSearchUidTapped = { [weak tabs] owner in
+        tabs?.notifySearchUidTapped(owner: owner)
+      }
+      navigation.onSearchBarTapped = { [weak tabs] owner in
+        tabs?.notifySearchBarTapped(owner: owner)
+      }
+      navigation.onSearchBarBottomChange = { [weak tabs] bottom in
+        tabs?.notifySearchBarBottom(bottom)
+      }
       windowTraitRegistration = window.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak tabs] (window: UIWindow, _) in
         tabs?.systemInterfaceStyleDidChange(window.traitCollection.userInterfaceStyle)
       }
@@ -403,6 +421,33 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
     }
     reportedInnerPortraitMetrics = metrics
     channel?.invokeMethod("innerPortraitTopMetrics", arguments: metrics)
+  }
+
+  func notifySearchTextChanged(owner: Int, text: String) {
+    channel?.invokeMethod("searchTextChanged", arguments: ["owner": owner, "text": text])
+  }
+
+  func notifySearchSubmitted(owner: Int, text: String) {
+    channel?.invokeMethod("searchSubmitted", arguments: ["owner": owner, "text": text])
+  }
+
+  func notifySearchCleared(owner: Int) {
+    channel?.invokeMethod("searchCleared", arguments: owner)
+  }
+
+  func notifySearchUidTapped(owner: Int) {
+    channel?.invokeMethod("searchUidTapped", arguments: owner)
+  }
+
+  func notifySearchBarTapped(owner: Int) {
+    channel?.invokeMethod("searchBarTapped", arguments: owner)
+  }
+
+  private var reportedSearchBarBottom: CGFloat?
+  func notifySearchBarBottom(_ bottom: CGFloat) {
+    guard reportedSearchBarBottom == nil || abs(reportedSearchBarBottom! - bottom) > 0.5 else { return }
+    reportedSearchBarBottom = bottom
+    channel?.invokeMethod("searchBarBottom", arguments: Double(bottom))
   }
 
   private func makeHost() -> FlutterHostViewController {
@@ -618,6 +663,18 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
       let args = call.arguments as? [String: Any] ?? [:]
       navigationHost?.setCommentAction(owner: args["owner"] as? Int ?? 0,
         visible: args["visible"] as? Bool ?? false, label: args["label"] as? String ?? "发表评论")
+      result(nil)
+    case "setSearchBar":
+      let args = call.arguments as? [String: Any] ?? [:]
+      navigationHost?.setSearchBar(
+        visible: args["visible"] as? Bool ?? false,
+        owner: args["owner"] as? Int ?? 0,
+        editable: args["editable"] as? Bool ?? true,
+        text: args["text"] as? String ?? "",
+        hint: args["hint"] as? String ?? "搜索",
+        showUid: args["showUid"] as? Bool ?? false,
+        focusRequest: args["focusRequest"] as? Bool ?? false,
+        resignRequest: args["resignRequest"] as? Bool ?? false)
       result(nil)
     case "setPageActions":
       if let args = call.arguments as? [String: Any] {
@@ -1731,6 +1788,292 @@ private final class DuoGlassSearchHost: UIView {
   }
 }
 
+/// Native iOS 26 Liquid Glass interactive search bar used on Search & SearchResult pages.
+@available(iOS 26.0, *)
+private final class DuoGlassSearchBarModel: ObservableObject {
+  @Published var visible: Bool = false
+  @Published var editable: Bool = true
+  @Published var showsBack: Bool = false
+  @Published var text: String = ""
+  @Published var hint: String = "搜索"
+  @Published var showUid: Bool = false
+  @Published var enabled: Bool = true
+  @Published var accentColor: UIColor = .systemBlue
+  @Published var onAccentColor: UIColor = .white
+  var onBack: (() -> Void)?
+  var onTextChanged: ((String) -> Void)?
+  var onSubmit: ((String) -> Void)?
+  var onClear: (() -> Void)?
+  var onUidTap: (() -> Void)?
+  var onTapReadOnly: (() -> Void)?
+}
+
+@available(iOS 26.0, *)
+private struct DuoGlassSearchBarView: View {
+  @ObservedObject var model: DuoGlassSearchBarModel
+  @Namespace private var glassNamespace
+
+  var body: some View {
+    GlassEffectContainer(spacing: 8) {
+      if model.visible {
+        HStack(spacing: 8) {
+          if model.showsBack {
+            Button {
+              model.onBack?()
+            } label: {
+              Image(systemName: "chevron.backward")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(Glass.regular.interactive(), in: .circle)
+            .glassEffectID("searchBack", in: glassNamespace)
+            .glassEffectTransition(.materialize)
+            .accessibilityLabel("返回")
+            .accessibilityIdentifier("piliplus.glass.searchBack")
+          }
+
+          if model.editable {
+            HStack(spacing: 8) {
+              Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 18, height: 18)
+              Spacer(minLength: 0)
+              if !model.text.isEmpty {
+                Button {
+                  model.text = ""
+                  model.onClear?()
+                } label: {
+                  Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 36)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清空")
+                .accessibilityIdentifier("piliplus.glass.searchClear")
+              }
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, !model.text.isEmpty ? 8 : 14)
+            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+            .glassEffect(Glass.regular, in: .capsule)
+            .glassEffectID("searchCapsule", in: glassNamespace)
+            .glassEffectTransition(.materialize)
+            .accessibilityIdentifier("piliplus.glass.searchBar")
+          } else {
+            Button {
+              model.onTapReadOnly?()
+            } label: {
+              HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                  .font(.system(size: 15, weight: .medium))
+                  .foregroundStyle(.secondary)
+                  .frame(width: 18, height: 18)
+                Text(model.text.isEmpty ? (model.hint.isEmpty ? "搜索" : model.hint) : model.text)
+                  .font(.system(size: 15))
+                  .foregroundStyle(model.text.isEmpty ? .secondary : .primary)
+                  .lineLimit(1)
+                  .truncationMode(.tail)
+                Spacer(minLength: 0)
+              }
+              .padding(.horizontal, 14)
+              .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+              .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(Glass.regular.interactive(), in: .capsule)
+            .glassEffectID("searchCapsule", in: glassNamespace)
+            .glassEffectTransition(.materialize)
+            .accessibilityIdentifier("piliplus.glass.searchReadOnly")
+          }
+
+          if model.editable && model.showUid {
+            Button {
+              model.onUidTap?()
+            } label: {
+              Image(systemName: "person")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(Glass.regular.interactive(), in: .circle)
+            .glassEffectID("searchUid", in: glassNamespace)
+            .glassEffectTransition(.materialize)
+            .accessibilityLabel("UID搜索用户")
+            .accessibilityIdentifier("piliplus.glass.searchUid")
+          }
+
+          if model.editable {
+            Button {
+              model.onSubmit?(model.text)
+            } label: {
+              Image(systemName: "magnifyingglass")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color(uiColor: model.onAccentColor))
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(
+              Glass.regular.tint(Color(uiColor: model.accentColor)).interactive(),
+              in: .circle)
+            .glassEffectID("searchSubmit", in: glassNamespace)
+            .glassEffectTransition(.materialize)
+            .accessibilityLabel("搜索")
+            .accessibilityIdentifier("piliplus.glass.searchSubmit")
+          }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: 44)
+  }
+}
+
+@available(iOS 26.0, *)
+private final class DuoGlassSearchBarHost: UIView, UITextFieldDelegate {
+  let model = DuoGlassSearchBarModel()
+  private var overlayController: UIHostingController<DuoGlassSearchBarView>?
+  private let textField = UITextField(frame: .zero)
+
+  func install() {
+    guard overlayController == nil else { return }
+    let controller = UIHostingController(rootView: DuoGlassSearchBarView(model: model))
+    controller.safeAreaRegions = []
+    controller.view.backgroundColor = .clear
+    controller.view.clipsToBounds = false
+    overlayController = controller
+    addSubview(controller.view)
+    controller.view.frame = bounds
+    controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    clipsToBounds = false
+
+    textField.borderStyle = .none
+    textField.backgroundColor = .clear
+    textField.font = .systemFont(ofSize: 15)
+    textField.textColor = .label
+    textField.returnKeyType = .search
+    textField.enablesReturnKeyAutomatically = false
+    textField.autocorrectionType = .no
+    textField.autocapitalizationType = .none
+    textField.clearButtonMode = .never
+    textField.delegate = self
+    textField.isHidden = true
+    textField.accessibilityIdentifier = "piliplus.glass.searchTextField"
+    textField.addTarget(self, action: #selector(editingChanged), for: .editingChanged)
+    addSubview(textField)
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    layoutTextField()
+  }
+
+  private func layoutTextField() {
+    let leftButtonsWidth: CGFloat = model.showsBack ? 52 : 0
+    let rightButtonsWidth: CGFloat = (model.editable ? 52 : 0) + (model.editable && model.showUid ? 52 : 0)
+    let innerLeft: CGFloat = 14 + 18 + 8
+    let innerRight: CGFloat = model.text.isEmpty ? 14 : 38
+    let x = leftButtonsWidth + innerLeft
+    let maxRight = bounds.width - rightButtonsWidth - innerRight
+    textField.frame = CGRect(x: x, y: 4, width: max(20, maxRight - x), height: 36)
+  }
+
+  @objc private func editingChanged() {
+    guard textField.markedTextRange == nil else { return }
+    let value = textField.text ?? ""
+    if model.text != value {
+      model.text = value
+      layoutTextField()
+    }
+    model.onTextChanged?(value)
+  }
+
+  func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+    let value = textField.text ?? ""
+    if model.text != value {
+      model.text = value
+    }
+    model.onSubmit?(value)
+    return true
+  }
+
+  func resignFocus() {
+    if textField.isFirstResponder {
+      textField.resignFirstResponder()
+    }
+    endEditing(true)
+  }
+
+  func update(
+    visible: Bool,
+    editable: Bool,
+    showsBack: Bool,
+    text: String,
+    hint: String,
+    showUid: Bool,
+    enabled: Bool,
+    accentColor: UIColor,
+    onAccentColor: UIColor,
+    focusRequest: Bool,
+    resignRequest: Bool,
+    animated: Bool
+  ) {
+    let apply = {
+      self.model.visible = visible
+      self.model.editable = editable
+      self.model.showsBack = showsBack
+      if self.model.text != text {
+        self.model.text = text
+      }
+      self.model.hint = hint
+      self.model.showUid = showUid
+      self.model.enabled = enabled
+      self.model.accentColor = accentColor
+      self.model.onAccentColor = onAccentColor
+    }
+    if animated && !UIAccessibility.isReduceMotionEnabled {
+      withAnimation(.spring(duration: 0.28, bounce: 0.08)) { apply() }
+    } else {
+      var transaction = Transaction(animation: nil)
+      transaction.disablesAnimations = true
+      withTransaction(transaction) { apply() }
+    }
+
+    textField.tintColor = accentColor
+    textField.isEnabled = visible && editable && enabled
+    textField.isHidden = !(visible && editable)
+    let hintText = hint.isEmpty ? "搜索" : hint
+    if textField.placeholder != hintText {
+      textField.attributedPlaceholder = NSAttributedString(
+        string: hintText,
+        attributes: [.foregroundColor: UIColor.secondaryLabel, .font: UIFont.systemFont(ofSize: 15)])
+    }
+    if textField.markedTextRange == nil && (textField.text ?? "") != text {
+      textField.text = text
+    }
+    layoutTextField()
+    bringSubviewToFront(textField)
+
+    if !visible || !editable || resignRequest {
+      resignFocus()
+    } else if focusRequest && enabled {
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.model.visible, self.model.editable, self.model.enabled,
+          self.textField.window != nil, !self.textField.isFirstResponder else { return }
+        self.textField.becomeFirstResponder()
+      }
+    }
+  }
+}
+
 /// Computes safe top-row geometry on iPhone Duo inner portrait, accounting for
 /// both the top-right status icons corner and any Dynamic Island / Live Activity
 /// occlusion rects reported by UIKit.
@@ -2371,6 +2714,12 @@ final class NativePageNavigationController: UINavigationController {
   var onTopTabBarTopChange: ((CGFloat) -> Void)?
   var onTopChromeBottomChange: ((CGFloat) -> Void)?
   var onInnerPortraitTopMetricsChange: (([String: Double]) -> Void)?
+  var onSearchTextChanged: ((Int, String) -> Void)?
+  var onSearchSubmitted: ((Int, String) -> Void)?
+  var onSearchCleared: ((Int) -> Void)?
+  var onSearchUidTapped: ((Int) -> Void)?
+  var onSearchBarTapped: ((Int) -> Void)?
+  var onSearchBarBottomChange: ((CGFloat) -> Void)?
 
   private var canGoBack = false
   private var playerFullScreen = false
@@ -2440,6 +2789,16 @@ final class NativePageNavigationController: UINavigationController {
   private let innerTopTrailingHost = DuoGlassHost(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
   private let innerMineTrailingHost = DuoGlassHost(frame: CGRect(x: 0, y: 0, width: 220, height: 44))
   private let innerSearchHost = DuoGlassSearchHost(frame: CGRect(x: 0, y: 0, width: 220, height: 44))
+  private let searchBarHost = DuoGlassSearchBarHost(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+  private var searchBarOwner = 0
+  private var searchBarRequested = false
+  private var searchBarVisible = false
+  private var searchBarEditable = true
+  private var searchBarText = ""
+  private var searchBarHint = "搜索"
+  private var searchBarShowUid = false
+  private var searchBarPendingFocus = false
+  private var searchBarPendingResign = false
   private let innerBottomBarHost = DuoGlassHost(frame: CGRect(x: 0, y: 0, width: 260, height: 44))
   private var cachedInnerGeo: (size: CGSize, geo: DuoInnerPortraitTopGeometry)?
   private var innerTopTrailingCollapseY: CGFloat = 12
@@ -2551,6 +2910,36 @@ final class NativePageNavigationController: UINavigationController {
     innerSearchHost.model.onTap = { [weak self] in
       self?.requestRootTool("search")
     }
+    view.addSubview(searchBarHost)
+    searchBarHost.install()
+    searchBarHost.isHidden = true
+    searchBarHost.isUserInteractionEnabled = false
+    searchBarHost.model.onBack = { [weak self] in
+      self?.requestSearchBack()
+    }
+    searchBarHost.model.onTextChanged = { [weak self] text in
+      guard let self, self.searchBarVisible, self.searchBarOwner != 0 else { return }
+      self.searchBarText = text
+      self.onSearchTextChanged?(self.searchBarOwner, text)
+    }
+    searchBarHost.model.onSubmit = { [weak self] text in
+      guard let self, self.searchBarVisible, self.searchBarOwner != 0 else { return }
+      self.searchBarText = text
+      self.onSearchSubmitted?(self.searchBarOwner, text)
+    }
+    searchBarHost.model.onClear = { [weak self] in
+      guard let self, self.searchBarVisible, self.searchBarOwner != 0 else { return }
+      self.searchBarText = ""
+      self.onSearchCleared?(self.searchBarOwner)
+    }
+    searchBarHost.model.onUidTap = { [weak self] in
+      guard let self, self.searchBarVisible, self.searchBarOwner != 0 else { return }
+      self.onSearchUidTapped?(self.searchBarOwner)
+    }
+    searchBarHost.model.onTapReadOnly = { [weak self] in
+      guard let self, self.searchBarVisible, self.searchBarOwner != 0 else { return }
+      self.onSearchBarTapped?(self.searchBarOwner)
+    }
     navigationAnchor.accessibilityIdentifier = "piliplus.navigation.anchor"
     navigationAnchor.alpha = 0
     navigationAnchor.isUserInteractionEnabled = false
@@ -2569,7 +2958,10 @@ final class NativePageNavigationController: UINavigationController {
   func setAppearanceDark(_ dark: Bool) {
     guard isDarkAppearance != dark else { return }
     isDarkAppearance = dark
-    if isViewLoaded { updateTopTabBar(animated: false) }
+    if isViewLoaded {
+      updateTopTabBar(animated: false)
+      updateSearchBar(animated: false)
+    }
   }
 
   func setAccentAppearance(accent: UIColor, onAccent: UIColor, dark: Bool) {
@@ -2727,6 +3119,138 @@ final class NativePageNavigationController: UINavigationController {
     needsItemsUpdate = true
     onInteractionBlockChanged?(interactionBlocked)
     updateBars()
+  }
+
+  func setSearchBar(
+    visible: Bool,
+    owner: Int,
+    editable: Bool,
+    text: String,
+    hint: String,
+    showUid: Bool,
+    focusRequest: Bool,
+    resignRequest: Bool
+  ) {
+    searchBarRequested = visible
+    searchBarOwner = visible ? owner : 0
+    searchBarEditable = editable
+    searchBarText = text
+    searchBarHint = hint.isEmpty ? "搜索" : hint
+    searchBarShowUid = showUid
+    if focusRequest { searchBarPendingFocus = true }
+    if resignRequest { searchBarPendingResign = true }
+    if isViewLoaded {
+      updateSearchBar(animated: view.window != nil)
+    }
+  }
+
+  private func updateSearchBar(animated: Bool) {
+    guard isViewLoaded else { return }
+    let fullScreen = playerFullScreen || (videoChrome?["fullScreen"] as? Bool ?? false)
+    let supportsChrome = hasVerticalBar || isInnerPortrait
+    // Exempt the native search bar from keyboardVisible blocking so typing
+    // keeps the glass search field interactive, while still respecting modal
+    // dialogs, fullscreen, and route pop transitions.
+    let shows = searchBarRequested && searchBarOwner != 0 && supportsChrome
+      && !modalOverlayVisible && !fullScreen && !returningToRoot
+    let bounds = view.bounds
+    guard shows, bounds.width > 1, bounds.height > 1 else {
+      let wasVisible = searchBarVisible
+      searchBarVisible = false
+      searchBarPendingFocus = false
+      searchBarPendingResign = false
+      searchBarHost.isUserInteractionEnabled = false
+      searchBarHost.update(
+        visible: false,
+        editable: searchBarEditable,
+        showsBack: false,
+        text: searchBarText,
+        hint: searchBarHint,
+        showUid: searchBarShowUid,
+        enabled: false,
+        accentColor: accentColor,
+        onAccentColor: onAccentColor,
+        focusRequest: false,
+        resignRequest: true,
+        animated: animated && wasVisible)
+      if !animated || !wasVisible {
+        searchBarHost.isHidden = true
+      } else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) { [weak self] in
+          guard let self, !self.searchBarVisible else { return }
+          self.searchBarHost.isHidden = true
+        }
+      }
+      return
+    }
+
+    let frame: CGRect
+    let showsBack: Bool
+    if isInnerPortrait {
+      let geo = resolvedInnerPortraitGeometry()
+      var rowY = geo.rowY
+      var rightLimit = geo.statusLeft - 10
+      let rawBand = CGRect(x: 14, y: rowY, width: max(120, rightLimit - 14), height: 44)
+      let dodged = geo.avoidIslands(rect: rawBand, minX: 14, maxX: rightLimit)
+      if dodged.minY > rowY + 4 {
+        rowY = dodged.minY
+        rightLimit = bounds.width - 14
+      }
+      frame = CGRect(x: 14, y: rowY, width: max(120, rightLimit - 14), height: 44)
+      showsBack = canGoBack
+    } else {
+      let side = DuoRailSide.resolve(in: view) ?? .right
+      let hostInsets = topViewController?.view.safeAreaInsets ?? .zero
+      let rail = max(72, side == .left ? max(view.safeAreaInsets.left, hostInsets.left)
+        : max(view.safeAreaInsets.right, hostInsets.right))
+      let leftEdge: CGFloat = side == .left ? rail : 12
+      let rightEdge: CGFloat = bounds.width - (side == .right ? rail : 12)
+      let topY = resolvedTopTabBarY()
+      frame = CGRect(x: leftEdge, y: topY, width: max(120, rightEdge - leftEdge), height: 44)
+      showsBack = false
+    }
+
+    let interactive = railTransition == nil && !modalOverlayVisible
+    let resignNow = searchBarPendingResign || (railTransition?.active == true)
+    // Preserve pending autoFocus until route transition finishes so entering
+    // /search reliably focuses the native UITextField on arrival.
+    let focusNow = interactive && !resignNow && searchBarPendingFocus
+    if focusNow { searchBarPendingFocus = false }
+    if searchBarPendingResign { searchBarPendingResign = false }
+    searchBarVisible = true
+    if searchBarHost.isHidden { searchBarHost.isHidden = false }
+    if searchBarHost.frame != frame {
+      UIView.performWithoutAnimation {
+        searchBarHost.frame = frame
+      }
+    }
+    searchBarHost.isUserInteractionEnabled = interactive
+    searchBarHost.update(
+      visible: true,
+      editable: searchBarEditable,
+      showsBack: showsBack,
+      text: searchBarText,
+      hint: searchBarHint,
+      showUid: searchBarShowUid,
+      enabled: interactive,
+      accentColor: accentColor,
+      onAccentColor: onAccentColor,
+      focusRequest: focusNow,
+      resignRequest: resignNow,
+      animated: animated)
+    view.bringSubviewToFront(searchBarHost)
+    onSearchBarBottomChange?(frame.maxY)
+  }
+
+  private func requestSearchBack() {
+    guard canGoBack, railTransition == nil, !modalOverlayVisible, !backInFlight else { return }
+    searchBarHost.resignFocus()
+    backInFlight = true
+    onBack? { [weak self] in
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+        self?.backInFlight = false
+      }
+    }
   }
 
   func setCommentAction(owner: Int, visible: Bool, label: String) {
@@ -3332,6 +3856,7 @@ final class NativePageNavigationController: UINavigationController {
       // the gesture recognizer has not decided whether to pop or cancel.
       glassCommands.isUserInteractionEnabled = false
       glassCommands.accessibilityElementsHidden = true
+      updateSearchBar(animated: false)
       return
     }
     let fullScreen = playerFullScreen || (videoChrome?["fullScreen"] as? Bool ?? false)
@@ -3446,6 +3971,7 @@ final class NativePageNavigationController: UINavigationController {
       onCommentVisibilityChange?(commentOwner, showsComment)
     }
     if changed { onVisibilityChange?(showsBack, showsActions, managesVideo, showsHome) }
+    updateSearchBar(animated: animate)
   }
 
   private func requestBack() {

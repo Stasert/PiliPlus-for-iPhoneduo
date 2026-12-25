@@ -14,8 +14,10 @@ import 'package:PiliPlus/pages/search/controller.dart';
 import 'package:PiliPlus/pages/search/widgets/hot_keyword.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/utils/em.dart' show Em;
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,11 +34,27 @@ class _SearchPageState extends State<SearchPage> {
   late final SSearchController _searchController;
   late ThemeData theme;
   late bool isPortrait;
+  int? _nativeSearchOwner;
+  Route<dynamic>? _searchRoute;
+  Worker? _uidWorker;
+  late final Listenable _nativeChromeListenable = Listenable.merge([
+    IOSNativeTabBar.enabledNotifier,
+    IOSNativeTabBar.rightRailDevice,
+    IOSNativeTabBar.innerPortrait,
+    IOSNativeTabBar.nativeSearchBarBottom,
+    IOSNativeTabBar.nativeTopChromeBottom,
+  ]);
 
   @override
   void initState() {
     super.initState();
     _searchController = Get.put(SSearchController(_tag), tag: _tag);
+    _searchController.controller.addListener(_syncNativeSearchState);
+    _searchController.onNativeFocusRequest = _requestNativeSearchFocus;
+    _searchController.onNativeUnfocusRequest = _resignNativeSearchFocus;
+    _uidWorker = ever(_searchController.showUidBtn, (_) {
+      _syncNativeSearchState();
+    });
   }
 
   @override
@@ -44,42 +62,148 @@ class _SearchPageState extends State<SearchPage> {
     super.didChangeDependencies();
     theme = Theme.of(context);
     isPortrait = MediaQuery.isPortraitOf(context);
+    final route = ModalRoute.of(context);
+    if (route != null && !identical(route, _searchRoute)) {
+      if (_nativeSearchOwner != null) {
+        IOSNativeTabBar.unregisterSearchBar(_nativeSearchOwner!);
+        _nativeSearchOwner = null;
+      }
+      _searchRoute = route;
+      if (IOSNativeTabBar.isAvailable) {
+        _nativeSearchOwner = IOSNativeTabBar.registerSearchBar(
+          route: route,
+          editable: true,
+          text: _searchController.controller.text,
+          hintText: _searchController.hintText ?? '搜索',
+          showUid: _searchController.showUidBtn.value,
+          autoFocus: true,
+          onChanged: (value) {
+            if (_searchController.controller.text != value) {
+              _searchController.controller.text = value;
+            }
+            _searchController.onChange(value);
+          },
+          onSubmitted: (value) {
+            if (_searchController.controller.text != value) {
+              _searchController.controller.text = value;
+            }
+            _searchController.validateUid();
+            _searchController.submit();
+          },
+          onCleared: () {
+            _searchController.onClear();
+          },
+          onUidTap: () {
+            final text = _searchController.controller.text;
+            if (text.isNotEmpty) {
+              _resignNativeSearchFocus();
+              Get.toNamed('/member?mid=$text');
+            }
+          },
+        );
+      }
+    }
+  }
+
+  void _syncNativeSearchState() {
+    final owner = _nativeSearchOwner;
+    if (owner == null) return;
+    IOSNativeTabBar.updateSearchBar(
+      owner,
+      text: _searchController.controller.text,
+      hintText: _searchController.hintText ?? '搜索',
+      showUid: _searchController.showUidBtn.value,
+    );
+  }
+
+  void _requestNativeSearchFocus() {
+    final owner = _nativeSearchOwner;
+    if (owner == null) return;
+    IOSNativeTabBar.updateSearchBar(
+      owner,
+      text: _searchController.controller.text,
+      showUid: _searchController.showUidBtn.value,
+      requestFocus: true,
+    );
+  }
+
+  void _resignNativeSearchFocus() {
+    final owner = _nativeSearchOwner;
+    if (owner == null) return;
+    IOSNativeTabBar.updateSearchBar(owner, resignFocus: true);
+  }
+
+  @override
+  void dispose() {
+    _uidWorker?.dispose();
+    _searchController.controller.removeListener(_syncNativeSearchState);
+    if (_searchController.onNativeFocusRequest == _requestNativeSearchFocus) {
+      _searchController.onNativeFocusRequest = null;
+    }
+    if (_searchController.onNativeUnfocusRequest == _resignNativeSearchFocus) {
+      _searchController.onNativeUnfocusRequest = null;
+    }
+    if (_nativeSearchOwner != null) {
+      IOSNativeTabBar.unregisterSearchBar(_nativeSearchOwner!);
+      _nativeSearchOwner = null;
+    }
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final trending = _searchController.enableTrending
-        ? _buildHotSearch()
-        : null;
-    final rcmd = _searchController.enableSearchRcmd
-        ? _buildHotSearch(isTrending: false)
-        : null;
+    return ListenableBuilder(
+      listenable: _nativeChromeListenable,
+      builder: (context, _) {
+        final useNativeGlassSearch = IOSNativeTabBar.usesDuoGlassChrome;
+        final trending = _searchController.enableTrending
+            ? _buildHotSearch(useNativeGlassSearch: useNativeGlassSearch)
+            : null;
+        final rcmd = _searchController.enableSearchRcmd
+            ? _buildHotSearch(
+                isTrending: false,
+                useNativeGlassSearch: useNativeGlassSearch,
+              )
+            : null;
 
-    return SimpleScaffold(
-      appBar: _buildAppBar,
-      body: ViewSafeArea.horizontal(
-        child: ViewInsetsSafeArea(
-          child: CustomScrollView(
-            slivers: [
-              if (_searchController.searchSuggestion) _buildSearchSuggest(),
-              if (isPortrait) ...[
-                ?trending,
-                _buildHistory,
-                ?rcmd,
-              ] else if (trending != null || rcmd != null)
-                SliverCrossAxisGroup(
-                  slivers: [
-                    SliverMainAxisGroup(slivers: [?trending, ?rcmd]),
+        final scale = Pref.uiScale;
+        final topClearance = useNativeGlassSearch
+            ? (IOSNativeTabBar.nativeSearchBarBottom.value ??
+                      IOSNativeTabBar.nativeTopChromeBottom.value ??
+                      (MediaQuery.paddingOf(context).top * scale + 44)) /
+                  scale +
+              12
+            : 0.0;
+
+        return SimpleScaffold(
+          appBar: useNativeGlassSearch ? null : _buildAppBar,
+          body: ViewSafeArea.horizontal(
+            child: ViewInsetsSafeArea(
+              child: CustomScrollView(
+                slivers: [
+                  if (topClearance > 0)
+                    SliverToBoxAdapter(child: SizedBox(height: topClearance)),
+                  if (_searchController.searchSuggestion) _buildSearchSuggest(),
+                  if (isPortrait) ...[
+                    ?trending,
                     _buildHistory,
-                  ],
-                )
-              else
-                _buildHistory,
-              const ViewSliverSafeArea.bottom(),
-            ],
+                    ?rcmd,
+                  ] else if (trending != null || rcmd != null)
+                    SliverCrossAxisGroup(
+                      slivers: [
+                        SliverMainAxisGroup(slivers: [?trending, ?rcmd]),
+                        _buildHistory,
+                      ],
+                    )
+                  else
+                    _buildHistory,
+                  const ViewSliverSafeArea.bottom(),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -173,7 +297,10 @@ class _SearchPageState extends State<SearchPage> {
     });
   }
 
-  Widget _buildHotSearch({bool isTrending = true}) {
+  Widget _buildHotSearch({
+    bool isTrending = true,
+    bool useNativeGlassSearch = false,
+  }) {
     final text = Text(
       isTrending ? '大家都在搜' : '搜索发现',
       strutStyle: const StrutStyle(leading: 0, height: 1),
@@ -190,6 +317,8 @@ class _SearchPageState extends State<SearchPage> {
         10,
         !isTrending && (isPortrait || _searchController.enableTrending)
             ? 4
+            : useNativeGlassSearch
+            ? 8
             : 25,
         4,
         25,
