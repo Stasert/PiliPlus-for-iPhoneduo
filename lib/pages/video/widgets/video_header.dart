@@ -41,6 +41,7 @@ class VideoHeader extends SingleChildRenderObjectWidget {
     required this.isFullScreen,
     required this.padding,
     required this.callback,
+    this.minExtent = _kMinExtent,
     this.maxHeightLimit,
     this.onCollapsedChanged,
     required super.child,
@@ -50,6 +51,7 @@ class VideoHeader extends SingleChildRenderObjectWidget {
   final bool isFullScreen;
   final EdgeInsets padding;
   final VideoHeaderCallback callback;
+  final double minExtent;
   final double? maxHeightLimit;
   final ValueChanged<bool>? onCollapsedChanged;
 
@@ -60,6 +62,7 @@ class VideoHeader extends SingleChildRenderObjectWidget {
       isFullScreen: isFullScreen,
       padding: padding,
       callback: callback,
+      minExtent: minExtent,
       maxHeightLimit: maxHeightLimit,
       onCollapsedChanged: onCollapsedChanged,
     );
@@ -74,6 +77,7 @@ class VideoHeader extends SingleChildRenderObjectWidget {
       ..padding = padding
       ..isVertical = isVertical
       ..isFullScreen = isFullScreen
+      ..minExtent = minExtent
       ..maxHeightLimit = maxHeightLimit
       ..onCollapsedChanged = onCollapsedChanged;
   }
@@ -85,16 +89,25 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
     required bool isFullScreen,
     required this.padding,
     required VideoHeaderCallback callback,
+    double minExtent = _kMinExtent,
     double? maxHeightLimit,
     this.onCollapsedChanged,
   }) : _isVertical = isVertical,
        _isFullScreen = isFullScreen,
        _callback = callback,
+       _minExtent = minExtent,
        _maxHeightLimit = maxHeightLimit;
 
   final VideoHeaderCallback _callback;
   ValueChanged<bool>? onCollapsedChanged;
   bool? _collapsed;
+
+  double _minExtent;
+  set minExtent(double value) {
+    if (_minExtent == value) return;
+    _minExtent = value;
+    markNeedsLayout();
+  }
 
   double? _maxHeightLimit;
   set maxHeightLimit(double? value) {
@@ -187,7 +200,7 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
         paintExtent: mainExtent,
         layoutExtent: mainExtent,
         maxPaintExtent: mainExtent,
-        maxScrollObstructionExtent: _kMinExtent,
+        maxScrollObstructionExtent: _minExtent,
         cacheExtent: mainExtent,
       );
     } else {
@@ -197,8 +210,8 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
         constraints.scrollOffset,
         _videoHeight,
       );
-      final childExtent = math.max(_kMinExtent, _videoHeight - shrinkOffset);
-      reportCollapsed(childExtent <= _kMinExtent + 0.5);
+      final childExtent = math.max(_minExtent, _videoHeight - shrinkOffset);
+      reportCollapsed(childExtent <= _minExtent + 0.5);
       final childSize = Size(constraints.crossAxisExtent, childExtent);
       child!.layout(
         VideoBoxConstraints.tight(
@@ -222,7 +235,7 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
         paintExtent: math.min(childExtent, effectiveRemainingPaintExtent),
         layoutExtent: layoutExtent,
         maxPaintExtent: _videoHeight,
-        maxScrollObstructionExtent: _kMinExtent,
+        maxScrollObstructionExtent: _minExtent,
         cacheExtent: layoutExtent > 0.0
             ? -constraints.cacheOrigin + layoutExtent
             : layoutExtent,

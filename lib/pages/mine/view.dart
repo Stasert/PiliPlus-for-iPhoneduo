@@ -140,11 +140,17 @@ class _MediaPageState extends CommonPageState<MinePage>
           listenable: Listenable.merge([
             _mainController.homeTopBar,
             IOSNativeTabBar.homeToolsAvailable,
+            IOSNativeTabBar.innerPortrait,
+            IOSNativeTabBar.nativeTopChromeBottom,
           ]),
           builder: (context, child) {
+            final isInnerPortrait = IOSNativeTabBar.isInnerPortraitMode(
+              context,
+            );
             if (!widget.showBackBtn &&
                 IOSNativeTabBar.homeToolsAvailable.value &&
-                (RailViewportScope.of(context)?.normalizedTop ?? false)) {
+                (isInnerPortrait ||
+                    (RailViewportScope.of(context)?.normalizedTop ?? false))) {
               return const SizedBox.shrink();
             }
             final region = _mainController.homeTopBar.value;
@@ -171,26 +177,44 @@ class _MediaPageState extends CommonPageState<MinePage>
         Expanded(
           child: Material(
             type: .transparency,
-            child: refreshIndicator(
-              onRefresh: controller.onRefresh,
-              child: onBuild(
-                ListView(
-                  padding: .zero,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  children: [
-                    _buildUserInfo(),
-                    _buildActions(),
-                    for (final tab in controller.mineTabs)
-                      switch (tab) {
-                        .favorite => Obx(_buildFav),
-                        .history => Obx(_buildHistory),
-                        .later => Obx(_buildLater),
-                        .sub => Obx(_buildSub),
-                      },
-                    const ViewSafeArea.bottom(minBottom: 100),
-                  ],
-                ),
-              ),
+            child: ListenableBuilder(
+              listenable: Listenable.merge([
+                IOSNativeTabBar.homeToolsAvailable,
+                IOSNativeTabBar.innerPortrait,
+                IOSNativeTabBar.nativeTopChromeBottom,
+              ]),
+              builder: (context, _) {
+                final innerTopPad =
+                    !widget.showBackBtn &&
+                        IOSNativeTabBar.homeToolsAvailable.value &&
+                        IOSNativeTabBar.isInnerPortraitMode(context)
+                    ? IOSNativeTabBar.nativeTopChromeClearance(context)
+                    : 0.0;
+                return FloatingTopBarInset(
+                  top: innerTopPad,
+                  child: refreshIndicator(
+                    onRefresh: controller.onRefresh,
+                    child: onBuild(
+                      ListView(
+                        padding: EdgeInsets.only(top: innerTopPad),
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          _buildUserInfo(),
+                          _buildActions(),
+                          for (final tab in controller.mineTabs)
+                            switch (tab) {
+                              .favorite => Obx(_buildFav),
+                              .history => Obx(_buildHistory),
+                              .later => Obx(_buildLater),
+                              .sub => Obx(_buildSub),
+                            },
+                          const ViewSafeArea.bottom(minBottom: 100),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ),

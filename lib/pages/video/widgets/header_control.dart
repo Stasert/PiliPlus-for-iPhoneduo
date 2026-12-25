@@ -1956,6 +1956,10 @@ class HeaderControlState extends State<HeaderControl>
             ),
           ),
         ),
+        if (!isFSOrPip && IOSNativeTabBar.isInnerPortraitMode(context))
+          SizedBox(
+            width: IOSNativeTabBar.innerPortraitStatusCornerWidth(context),
+          ),
       ],
     );
   }
@@ -2084,8 +2088,15 @@ class HeaderControlState extends State<HeaderControl>
       }
     }
 
+    final isInnerPortraitHeader =
+        !isFSOrPip && IOSNativeTabBar.isInnerPortraitMode(context);
     return Padding(
-      padding: const .symmetric(vertical: 12),
+      padding: EdgeInsets.only(
+        top: isInnerPortraitHeader
+            ? IOSNativeTabBar.innerPortraitRowTop(context)
+            : 12,
+        bottom: 12,
+      ),
       child: HeaderLayout(
         leading: _buildLeading(),
         title: title,

@@ -12,15 +12,27 @@ class RailViewportScope extends InheritedWidget {
     required this.insets,
     required this.windowWidth,
     this.normalizedTop = false,
+    this.innerPortrait = false,
     this.systemInsets = EdgeInsets.zero,
     this.topTabBarTop,
+    this.topChromeBottom,
+    this.innerPortraitRowY,
+    this.innerPortraitStatusRightInset,
+    this.innerPortraitDetailLeadingInset,
+    this.innerPortraitDetailTrailingInset,
     required super.child,
   });
   final EdgeInsets insets;
   final double windowWidth;
   final EdgeInsets systemInsets;
   final bool normalizedTop;
+  final bool innerPortrait;
   final double? topTabBarTop;
+  final double? topChromeBottom;
+  final double? innerPortraitRowY;
+  final double? innerPortraitStatusRightInset;
+  final double? innerPortraitDetailLeadingInset;
+  final double? innerPortraitDetailTrailingInset;
   static RailViewportScope? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<RailViewportScope>();
   @override
@@ -29,7 +41,16 @@ class RailViewportScope extends InheritedWidget {
       windowWidth != oldWidget.windowWidth ||
       systemInsets != oldWidget.systemInsets ||
       normalizedTop != oldWidget.normalizedTop ||
-      topTabBarTop != oldWidget.topTabBarTop;
+      innerPortrait != oldWidget.innerPortrait ||
+      topTabBarTop != oldWidget.topTabBarTop ||
+      topChromeBottom != oldWidget.topChromeBottom ||
+      innerPortraitRowY != oldWidget.innerPortraitRowY ||
+      innerPortraitStatusRightInset !=
+          oldWidget.innerPortraitStatusRightInset ||
+      innerPortraitDetailLeadingInset !=
+          oldWidget.innerPortraitDetailLeadingInset ||
+      innerPortraitDetailTrailingInset !=
+          oldWidget.innerPortraitDetailTrailingInset;
 }
 
 /// The viewport paints to the window edge, while each page retains its normal

@@ -27,10 +27,22 @@ void main() {
       },
     );
 
-    test('clamps negative pull-to-refresh overscroll to fullTopInset', () {
+    test('tracks negative top overscroll bounce 1:1 with the feed', () {
       expect(
         resolveSideUpPanelTopInset(fullTopInset: 62, feedPixels: -40),
-        62,
+        102,
+      );
+      expect(
+        resolveSideUpPanelTopInset(
+          fullTopInset: 62,
+          baseTopInset: 20,
+          feedPixels: -25,
+        ),
+        87,
+      );
+      expect(
+        resolveSideUpPanelTopInset(fullTopInset: 0, feedPixels: -30),
+        30,
       );
     });
 
@@ -111,6 +123,14 @@ void main() {
       state.feed.value = 100;
       await tester.pump();
       expect(tester.getTopLeft(find.text('Item 0')).dy, 0);
+
+      state.feed.value = 0;
+      await tester.pump();
+      expect(tester.getTopLeft(find.text('Item 0')).dy, 46);
+
+      state.feed.value = -32;
+      await tester.pump();
+      expect(tester.getTopLeft(find.text('Item 0')).dy, 78);
 
       state.feed.value = 0;
       await tester.pump();

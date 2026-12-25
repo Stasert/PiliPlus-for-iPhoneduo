@@ -67,6 +67,7 @@ abstract final class IOSNativeTabBar {
   static const double verticalBarMinInset = 72;
 
   static bool _enabled = false;
+  static final enabledNotifier = ValueNotifier(false);
   static bool _canGoBack = false;
   static bool get enabled => _enabled;
 
@@ -106,11 +107,19 @@ abstract final class IOSNativeTabBar {
   /// Sticky for this device session, so folding/temporary bar hiding cannot
   /// re-enable the incompatible Flutter sidebar preference.
   static final rightRailDevice = ValueNotifier(false);
+  static final innerPortrait = ValueNotifier(false);
   static final railSide = ValueNotifier<RailSide?>(null);
   static final railContentMargin = ValueNotifier<double>(RailSpacing.clearance);
   static final hideTopBar = ValueNotifier<bool>(Pref.hideTopBar);
   static StreamSubscription<Object?>? _hideTopBarSubscription;
   static final nativeTopTabBarTop = ValueNotifier<double?>(null);
+  static final nativeTopChromeBottom = ValueNotifier<double?>(null);
+  static final innerPortraitTopMetrics = ValueNotifier<Map<String, double>>(
+    const {},
+  );
+
+  static bool get usesDuoGlassChrome =>
+      _enabled && (rightRailDevice.value || innerPortrait.value);
 
   static Future<void> setRailContentMargin(double value) async {
     final margin = RailSpacing.normalizeClearance(value);
@@ -128,7 +137,7 @@ abstract final class IOSNativeTabBar {
   static final _comments = NativeCommentActions(
     canPresent: () =>
         _enabled &&
-        rightRailDevice.value &&
+        (rightRailDevice.value || innerPortrait.value) &&
         !playerFullScreen.value &&
         !_modalOverlayVisible,
     onChanged: (state) => _sendNavigationState('setCommentAction', state),
@@ -586,6 +595,8 @@ abstract final class IOSNativeTabBar {
           homeToolsAvailable.acknowledgeVisibility(call.arguments as bool);
         case 'rightRailDevice':
           if (call.arguments == true) rightRailDevice.value = true;
+        case 'innerPortrait':
+          innerPortrait.value = call.arguments == true;
         case 'back':
           await onBack?.call();
         case 'home':
@@ -631,6 +642,22 @@ abstract final class IOSNativeTabBar {
           if (top != null && top.isFinite) {
             nativeTopTabBarTop.value = top;
           }
+        case 'topChromeBottom':
+          final bottom = (call.arguments as num?)?.toDouble();
+          if (bottom != null && bottom.isFinite) {
+            nativeTopChromeBottom.value = bottom;
+          }
+        case 'innerPortraitTopMetrics':
+          if (call.arguments is Map) {
+            final map = <String, double>{};
+            for (final entry in (call.arguments as Map).entries) {
+              if (entry.key is String && entry.value is num) {
+                final v = (entry.value as num).toDouble();
+                if (v.isFinite) map[entry.key as String] = v;
+              }
+            }
+            innerPortraitTopMetrics.value = Map.unmodifiable(map);
+          }
         case 'verticalBarHidden':
           verticalBarHidden.value = call.arguments as bool;
       }
@@ -642,6 +669,7 @@ abstract final class IOSNativeTabBar {
         'getNavigationCapabilities',
       );
       if (capabilities?['verticalRail'] == true) rightRailDevice.value = true;
+      if (capabilities?['innerPortrait'] == true) innerPortrait.value = true;
       if (capabilities?['commentActions'] == true) {
         commentButtonsAvailable.value = true;
       }
@@ -688,6 +716,7 @@ abstract final class IOSNativeTabBar {
     } on MissingPluginException {
       _enabled = false;
     }
+    enabledNotifier.value = _enabled;
     _comments.refresh();
     return _enabled;
   }
@@ -704,28 +733,95 @@ abstract final class IOSNativeTabBar {
     }
   }
 
-  static bool usesNativeTopTabBar(BuildContext context) =>
-      _enabled &&
-      rightRailDevice.value &&
-      (RailViewportScope.of(context)?.normalizedTop ?? false);
+  static bool isInnerPortraitMode(BuildContext context) =>
+      _enabled && (RailViewportScope.of(context)?.innerPortrait ?? innerPortrait.value);
 
-  /// Logical top clearance below the 40pt native Liquid Glass UITabBar capsule
-  /// (`topY + 40pt capsule - 6pt` in native pt, divided by uiScale). On the
-  /// outer Duo display the capsule aligns with the camera cutout (`topY ≈ 28`),
-  /// while the inner display uses `topY = 12`.
+  static bool usesNativeTopTabBar(BuildContext context) {
+    if (!_enabled) return false;
+    final scope = RailViewportScope.of(context);
+    if (scope?.innerPortrait ?? innerPortrait.value) return true;
+    return rightRailDevice.value && (scope?.normalizedTop ?? false);
+  }
+
+  /// Logical top clearance below the floating native Liquid Glass chrome.
+  /// In inner-portrait mode, native reports the exact bottom edge of the top
+  /// chrome (Row 1 search + Row 2 tab bar on Home; Row 1 tab bar + '+' on
+  /// Dynamics; Row 1 glass button group on Mine) including Dynamic Island
+  /// avoidance.
   static double nativeTopTabBarClearance(BuildContext context) {
-    final reportedTop = RailViewportScope.of(context)?.topTabBarTop;
+    final scope = RailViewportScope.of(context);
+    if (scope?.innerPortrait ?? innerPortrait.value) {
+      final chromeBottom =
+          scope?.topChromeBottom ?? nativeTopChromeBottom.value ?? 60.0;
+      return (chromeBottom + 12) / Pref.uiScale;
+    }
+    final reportedTop = scope?.topTabBarTop;
     final topY =
         reportedTop ??
         (MediaQuery.sizeOf(context).shortestSide < 600 ? 28.0 : 12.0);
     return MediaQuery.viewPaddingOf(context).top + (topY + 34) / Pref.uiScale;
   }
 
+  /// Logical top clearance for pages like Mine or detail overlays in inner
+  /// portrait that sit below Row 1 native glass buttons.
+  static double nativeTopChromeClearance(BuildContext context) {
+    final scope = RailViewportScope.of(context);
+    final chromeBottom =
+        scope?.topChromeBottom ?? nativeTopChromeBottom.value ?? 64.0;
+    return (chromeBottom + 12) / Pref.uiScale;
+  }
+
+  /// Logical top offset of the status-bar row in inner portrait.
+  static double innerPortraitRowTop(BuildContext context) {
+    final scope = RailViewportScope.of(context);
+    final rowY =
+        scope?.innerPortraitRowY ??
+        innerPortraitTopMetrics.value['rowY'] ??
+        20.0;
+    return rowY / Pref.uiScale;
+  }
+
+  /// Logical width reserved on the top-right corner for status icons in inner portrait.
+  static double innerPortraitStatusCornerWidth(BuildContext context) {
+    if (!isInnerPortraitMode(context)) return 0.0;
+    final scope = RailViewportScope.of(context);
+    final inset =
+        scope?.innerPortraitStatusRightInset ??
+        innerPortraitTopMetrics.value['statusRightInset'] ??
+        140.0;
+    return inset / Pref.uiScale;
+  }
+
+  /// Logical horizontal avoidance insets for floating titles inside the
+  /// status-bar row on detail pages in inner portrait (clearing '<' on the left
+  /// and '···' + status icons on the right).
+  static EdgeInsets innerPortraitDetailTitleInsets(BuildContext context) {
+    final scope = RailViewportScope.of(context);
+    final leading =
+        scope?.innerPortraitDetailLeadingInset ??
+        innerPortraitTopMetrics.value['detailLeadingInset'] ??
+        68.0;
+    final trailing =
+        scope?.innerPortraitDetailTrailingInset ??
+        innerPortraitTopMetrics.value['detailTrailingInset'] ??
+        196.0;
+    return EdgeInsets.only(
+      left: leading / Pref.uiScale,
+      right: trailing / Pref.uiScale,
+    );
+  }
+
   /// Scroll travel in logical pixels that moves the floating top section bar
   /// from fully visible (`0.0`) to fully retracted (`1.0`), matching 1:1
   /// vertical displacement in native screen points (`topY + 46pt`).
   static double nativeTopTabBarCollapseExtent(BuildContext context) {
-    final reportedTop = RailViewportScope.of(context)?.topTabBarTop;
+    final scope = RailViewportScope.of(context);
+    if (scope?.innerPortrait ?? innerPortrait.value) {
+      final chromeBottom =
+          scope?.topChromeBottom ?? nativeTopChromeBottom.value ?? 100.0;
+      return (chromeBottom + 12.0) / Pref.uiScale;
+    }
+    final reportedTop = scope?.topTabBarTop;
     final topY =
         reportedTop ??
         (MediaQuery.sizeOf(context).shortestSide < 600 ? 28.0 : 12.0);
@@ -780,7 +876,7 @@ abstract final class IOSNativeTabBar {
     }
     _lastTopTabGroup = visible ? group : '';
     if (!_enabled || !Platform.isIOS) return;
-    _invokeNavigation('setTopTabBar', {
+    _navigationBatch.submit('topTabBar', {
       'visible': visible,
       'group': group,
       'titles': titles,
@@ -896,12 +992,20 @@ class NativeSafeArea extends StatelessWidget {
                   builder: (context, fullscreen, child) {
                     return ListenableBuilder(
                       listenable: Listenable.merge([
+                        IOSNativeTabBar.enabledNotifier,
                         IOSNativeTabBar.rightRailDevice,
+                        IOSNativeTabBar.innerPortrait,
                         IOSNativeTabBar.railSide,
                         IOSNativeTabBar.nativeTopTabBarTop,
+                        IOSNativeTabBar.nativeTopChromeBottom,
+                        IOSNativeTabBar.innerPortraitTopMetrics,
                       ]),
                       builder: (context, child) {
                         final rail = IOSNativeTabBar.rightRailDevice.value;
+                        final innerPortrait =
+                            IOSNativeTabBar.innerPortrait.value;
+                        final metrics =
+                            IOSNativeTabBar.innerPortraitTopMetrics.value;
                         final mediaQuery = MediaQuery.of(context);
                         var nativeInsets = insets;
                         final verticalRail =
@@ -938,8 +1042,18 @@ class NativeSafeArea extends StatelessWidget {
                             systemInsets: insets / scale,
                             windowWidth: mediaQuery.size.width,
                             normalizedTop: verticalRail,
+                            innerPortrait: innerPortrait,
                             topTabBarTop:
                                 IOSNativeTabBar.nativeTopTabBarTop.value,
+                            topChromeBottom:
+                                IOSNativeTabBar.nativeTopChromeBottom.value,
+                            innerPortraitRowY: metrics['rowY'],
+                            innerPortraitStatusRightInset:
+                                metrics['statusRightInset'],
+                            innerPortraitDetailLeadingInset:
+                                metrics['detailLeadingInset'],
+                            innerPortraitDetailTrailingInset:
+                                metrics['detailTrailingInset'],
                             child: child!,
                           ),
                         );
@@ -1248,7 +1362,9 @@ class _NativeTopTabBarScrollListenerState
   );
 
   bool _handleScroll(ScrollNotification notification) {
-    if (!widget.enabled || !IOSNativeTabBar.hideTopBar.value) {
+    if (!widget.enabled ||
+        !IOSNativeTabBar.hideTopBar.value ||
+        IOSNativeTabBar.isInnerPortraitMode(context)) {
       _tracker.reset();
       return false;
     }

@@ -23,6 +23,7 @@ class _NativeCommentButtonState extends State<NativeCommentButton> {
   void initState() {
     super.initState();
     IOSNativeTabBar.rightRailDevice.addListener(_register);
+    IOSNativeTabBar.innerPortrait.addListener(_register);
     IOSNativeTabBar.commentOwnerVisible.addListener(_onAcknowledged);
   }
 
@@ -42,7 +43,8 @@ class _NativeCommentButtonState extends State<NativeCommentButton> {
     if (!mounted) return;
     final page = ModalRoute.of(context);
     if (Platform.isIOS &&
-        IOSNativeTabBar.rightRailDevice.value &&
+        (IOSNativeTabBar.rightRailDevice.value ||
+            IOSNativeTabBar.innerPortrait.value) &&
         page != null) {
       final owner = IOSNativeTabBar.registerCommentButton(
         source: this,
@@ -93,6 +95,7 @@ class _NativeCommentButtonState extends State<NativeCommentButton> {
   @override
   void dispose() {
     IOSNativeTabBar.rightRailDevice.removeListener(_register);
+    IOSNativeTabBar.innerPortrait.removeListener(_register);
     IOSNativeTabBar.commentOwnerVisible.removeListener(_onAcknowledged);
     IOSNativeTabBar.unregisterCommentButton(this);
     super.dispose();
@@ -157,12 +160,20 @@ class CommentFabTransition extends StatelessWidget {
   final Animation<Offset> position;
   final Widget child;
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
-    valueListenable: IOSNativeTabBar.rightRailDevice,
-    builder: (context, native, child) => SlideTransition(
-      position: native ? const AlwaysStoppedAnimation(Offset.zero) : position,
-      child: child,
-    ),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      IOSNativeTabBar.rightRailDevice,
+      IOSNativeTabBar.innerPortrait,
+    ]),
+    builder: (context, child) {
+      final native =
+          IOSNativeTabBar.rightRailDevice.value ||
+          IOSNativeTabBar.innerPortrait.value;
+      return SlideTransition(
+        position: native ? const AlwaysStoppedAnimation(Offset.zero) : position,
+        child: child,
+      );
+    },
     child: child,
   );
 }

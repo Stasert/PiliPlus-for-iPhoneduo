@@ -81,6 +81,7 @@ class _MainAppState extends PopScopeState<MainApp>
     }
     if (Platform.isIOS) {
       IOSNativeTabBar.rightRailDevice.addListener(_onNativeHomeChanged);
+      IOSNativeTabBar.innerPortrait.addListener(_onNativeHomeChanged);
       IOSNativeTabBar.homeToolsAvailable.addListener(_onNativeHomeChanged);
       _nativeTabBarWorkers.addAll([
         ever(_mainController.selectedIndex, (_) => _scheduleHomeTools()),
@@ -90,6 +91,11 @@ class _MainAppState extends PopScopeState<MainApp>
         ),
         ever(_mainController.msgUnReadCount, (_) => _scheduleHomeTools()),
         ever(MineController.anonymity, (_) => _scheduleHomeTools()),
+        if (_mainController.hasHome)
+          ever(
+            _mainController.homeController.defaultSearch,
+            (_) => _scheduleHomeTools(),
+          ),
       ]);
       _attachNativeTabBar();
       IOSNativeTabBar.topBarRegion.addListener(_onTopBarRegion);
@@ -145,7 +151,8 @@ class _MainAppState extends PopScopeState<MainApp>
       if (!mounted || _homeRoute == null) {
         return;
       }
-      if (!IOSNativeTabBar.rightRailDevice.value) {
+      if (!IOSNativeTabBar.rightRailDevice.value &&
+          !IOSNativeTabBar.innerPortrait.value) {
         IOSNativeTabBar.removePageActions(_homeRoute!);
         IOSNativeTabBar.setTopTabBar(visible: false);
         return;
@@ -164,6 +171,12 @@ class _MainAppState extends PopScopeState<MainApp>
         _mineThemeWorker = ever(mine.themeType, (_) => _scheduleHomeTools());
         _nativeTabBarWorkers.add(_mineThemeWorker!);
       }
+      final searchHint =
+          _mainController.hasHome &&
+              _mainController.homeController.enableSearchWord &&
+              _mainController.homeController.defaultSearch.value.isNotEmpty
+          ? _mainController.homeController.defaultSearch.value
+          : '搜索';
       IOSNativeTabBar.setPageActions(
         route: _homeRoute!,
         homeTools: true,
@@ -172,7 +185,7 @@ class _MainAppState extends PopScopeState<MainApp>
             for (final tool in tools)
               NativePageAction(
                 id: tool.id,
-                title: tool.title,
+                title: tool.id == 'search' ? searchHint : tool.title,
                 badge: tool.badge,
                 symbol: tool.symbol,
                 image: tool.image,
@@ -231,7 +244,9 @@ class _MainAppState extends PopScopeState<MainApp>
   }
 
   void _syncNativeTopTabBar(NavigationBarType tab) {
-    if (!IOSNativeTabBar.enabled || !IOSNativeTabBar.rightRailDevice.value) {
+    if (!IOSNativeTabBar.enabled ||
+        (!IOSNativeTabBar.rightRailDevice.value &&
+            !IOSNativeTabBar.innerPortrait.value)) {
       return;
     }
     if (tab == NavigationBarType.home && _mainController.hasHome) {
@@ -365,7 +380,10 @@ class _MainAppState extends PopScopeState<MainApp>
     // 缩放，只用来比较横竖，读它也让开合、旋转时重新判断
     final size = MediaQuery.sizeOf(context);
     final region = IOSNativeTabBar.topBarRegion.value;
+    final innerPortraitNative =
+        IOSNativeTabBar.enabled && IOSNativeTabBar.innerPortrait.value;
     final homeTop =
+        !innerPortraitNative &&
         region != null &&
         region.height >= region.padding.top + region.extent &&
         IOSFoldableHelper.isIPhone &&
@@ -390,7 +408,9 @@ class _MainAppState extends PopScopeState<MainApp>
         _syncHomeStatusBar(force: true);
       });
     }
-    _mainController.homeToolsPlacement.value = next != null
+    _mainController.homeToolsPlacement.value = innerPortraitNative
+        ? HomeToolsPlacement.rightRail
+        : next != null
         ? HomeToolsPlacement.top
         : resolveHomeToolsPlacement(
             useBottomNav: _mainController.useBottomNav,
@@ -408,6 +428,7 @@ class _MainAppState extends PopScopeState<MainApp>
   @override
   void didPopNext() {
     _isCurrent = true;
+    IOSNativeTabBar.setHidden(false);
     IOSNativeTabBar.setTopTabBarCollapsed(false);
     _syncHomeStatusBar(force: true);
     addObserverMobile(this);
@@ -443,6 +464,7 @@ class _MainAppState extends PopScopeState<MainApp>
   void dispose() {
     if (Platform.isIOS) {
       IOSNativeTabBar.rightRailDevice.removeListener(_onNativeHomeChanged);
+      IOSNativeTabBar.innerPortrait.removeListener(_onNativeHomeChanged);
       IOSNativeTabBar.homeToolsAvailable.removeListener(_onNativeHomeChanged);
     }
     if (_homeRoute case final route?) IOSNativeTabBar.removePageActions(route);
@@ -699,10 +721,12 @@ class _MainAppState extends PopScopeState<MainApp>
             NavigationBarType.mine,
           ].contains(tab);
       final usesNativeTopBar = IOSNativeTabBar.usesNativeTopTabBar(context);
+      final isInnerPortrait = IOSNativeTabBar.isInnerPortraitMode(context);
       final top =
           !_mainController.useBottomNav ||
               _mainController.useStatusBarNav ||
-              inStatusRow
+              inStatusRow ||
+              isInnerPortrait
           ? 0.0
           : tab == NavigationBarType.home
           ? homePageTopSpacing(

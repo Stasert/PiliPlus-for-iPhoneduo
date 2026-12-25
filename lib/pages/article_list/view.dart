@@ -234,8 +234,12 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
     );
     final hasNativeBack = IOSNativeTabBar.hasNativeBack(context);
     final hasNativeActions = IOSNativeTabBar.hasNativeActions(context);
+    final isInnerPortrait = IOSNativeTabBar.isInnerPortraitMode(context);
     return SliverAppBar.medium(
       automaticallyImplyLeading: !hasNativeBack,
+      leading: isInnerPortrait && hasNativeBack
+          ? const SizedBox(width: 56)
+          : null,
       title: Text(item.name!),
       pinned: true,
       expandedHeight: kToolbarHeight + 127,

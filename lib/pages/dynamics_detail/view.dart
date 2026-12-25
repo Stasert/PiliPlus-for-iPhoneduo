@@ -517,7 +517,10 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
   @override
   Widget build(BuildContext context) {
     _scheduleNativeActions();
-    final overlayHeader = RailViewportScope.of(context)?.normalizedTop ?? false;
+    final isInnerPortrait = IOSNativeTabBar.isInnerPortraitMode(context);
+    final overlayHeader =
+        (RailViewportScope.of(context)?.normalizedTop ?? false) ||
+        isInnerPortrait;
     return NotificationListener<ScrollNotification>(
       onNotification: _onPageScroll,
       child: SelectionTapRegionSurface(
@@ -532,14 +535,24 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
             ),
           ),
           body: ViewSafeArea.horizontal(
-            child: fabAnimWrapper(
-              child: isPortrait ? _buildPortrait() : _buildHorizontal(),
+            child: Padding(
+              padding: isInnerPortrait
+                  ? EdgeInsets.only(
+                      top: math.max(
+                        0.0,
+                        IOSNativeTabBar.nativeTopChromeClearance(context) -
+                            MediaQuery.paddingOf(context).top,
+                      ),
+                    )
+                  : EdgeInsets.zero,
+              child: fabAnimWrapper(
+                child: isPortrait ? _buildPortrait() : _buildHorizontal(),
+              ),
             ),
           ),
           fab: CommentFabTransition(
             position: fabAnimation,
-            child:
-                IOSNativeTabBar.enabled && IOSNativeTabBar.rightRailDevice.value
+            child: IOSNativeTabBar.usesDuoGlassChrome
                 ? fabButton
                 : _buildBottom(),
           ),
@@ -686,7 +699,39 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
   PreferredSizeWidget _buildAppBar(bool overlayHeader) {
     final hasNativeActions = IOSNativeTabBar.hasNativeActions(context);
     final hasNativeBack = IOSNativeTabBar.hasNativeBack(context);
+    final isInnerPortrait = IOSNativeTabBar.isInnerPortraitMode(context);
     if (overlayHeader) {
+      if (isInnerPortrait) {
+        final rowTop = IOSNativeTabBar.innerPortraitRowTop(context);
+        final barHeight = math.max(
+          IOSNativeTabBar.nativeTopChromeClearance(context),
+          rowTop + 48.0,
+        );
+        final titleInsets = IOSNativeTabBar.innerPortraitDetailTitleInsets(
+          context,
+        );
+        return PreferredSize(
+          preferredSize: Size.fromHeight(barHeight),
+          child: SizedBox(
+            height: barHeight,
+            child: Material(
+              color: colorScheme.surface,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  top: rowTop,
+                  left: titleInsets.left,
+                  right: titleInsets.right,
+                  bottom: 12,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _buildAuthorPanel(),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
       final topInset = MediaQuery.paddingOf(context).top;
       final horizontalPad = railPageInsets(
         context,

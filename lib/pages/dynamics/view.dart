@@ -208,6 +208,10 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         : 0.0;
 
     if (usesNativeGlassTopBar) {
+      child = NativeTopTabBarScrollListener(enabled: true, child: child);
+    }
+
+    if (upPanelPosition == .leftFixed || upPanelPosition == .rightFixed) {
       child = NotificationListener<ScrollNotification>(
         onNotification: (notification) {
           if (notification.metrics.axis == Axis.vertical &&
@@ -223,7 +227,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
           }
           return false;
         },
-        child: NativeTopTabBarScrollListener(enabled: true, child: child),
+        child: child,
       );
     }
 

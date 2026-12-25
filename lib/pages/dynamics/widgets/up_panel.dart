@@ -11,7 +11,7 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/ios/native_tab_bar.dart'
-    show FloatingTopBarInset;
+    show FloatingTopBarInset, IOSNativeTabBar;
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -20,17 +20,17 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Top spacing for the vertical side UP list: tracks the top position of the
-/// first dynamic card (`fullTopInset - feedPixels`) clamped to `[baseTopInset,
-/// fullTopInset]`.
+/// first dynamic card 1:1 (`fullTopInset - feedPixels`), including negative
+/// top overscroll / rubber-band bounce (`feedPixels < 0`) so both columns move
+/// as a single unit, while clamping upward travel at [baseTopInset].
 double resolveSideUpPanelTopInset({
   required double fullTopInset,
   required double feedPixels,
   double baseTopInset = 0.0,
 }) {
-  if (fullTopInset <= baseTopInset) return baseTopInset;
-  final span = fullTopInset - baseTopInset;
-  final scrolled = feedPixels.isFinite ? feedPixels.clamp(0.0, span) : 0.0;
-  return fullTopInset - scrolled;
+  final effectiveFull = max(baseTopInset, fullTopInset);
+  if (!feedPixels.isFinite) return effectiveFull;
+  return max(baseTopInset, effectiveFull - feedPixels);
 }
 
 /// Leading vertical spacing sliver that moves content 1:1 when the scrollable
@@ -134,14 +134,18 @@ class _UpPanelState extends State<UpPanel> {
     final upList = upData.upList;
     final liveList = upData.liveUsers?.items;
     final fullTopInset = isTop ? 0.0 : FloatingTopBarInset.of(context);
-    final baseTopInset = isTop ? 0.0 : MediaQuery.viewPaddingOf(context).top;
+    final baseTopInset = isTop
+        ? 0.0
+        : IOSNativeTabBar.isInnerPortraitMode(context)
+        ? IOSNativeTabBar.innerPortraitRowTop(context)
+        : MediaQuery.viewPaddingOf(context).top;
     final feedPixels = widget.feedPixelsListenable;
     return CustomScrollView(
       scrollDirection: isTop ? .horizontal : .vertical,
       physics: const AlwaysScrollableScrollPhysics(),
       controller: controller.scrollController,
       slivers: [
-        if (fullTopInset > 0)
+        if (!isTop && (fullTopInset > 0 || feedPixels != null))
           feedPixels == null
               ? AnchoredTopInsetSliver(extent: fullTopInset)
               : ValueListenableBuilder<double>(

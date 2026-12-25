@@ -30,7 +30,6 @@ const _kMinHeight = 56.0;
 
 const _itemWidth = 42.0;
 const _itemHeight = 34.0;
-const _itemDy = (_kMinHeight - _itemHeight) / 2;
 
 const _leadingWidth = _itemWidth * 2;
 const _leadingC = BoxConstraints.tightFor(
@@ -51,6 +50,7 @@ class PlayerOverlayLayout
     super.key,
     required this.color,
     this.padding = EdgeInsets.zero,
+    this.minHeight = _kMinHeight,
     required this.onPlay,
     required this.onScrollRatioChanged,
     required this.leading,
@@ -60,8 +60,9 @@ class PlayerOverlayLayout
 
   final Color color;
 
-  /// 背景铺满，按钮避开的左右边距（iPhone Duo 合上时竖状态栏里的摄像头）
+  /// 背景铺满，按钮避开的边距（iPhone Duo 合上时竖状态栏里的摄像头，展开竖屏时状态栏行）
   final EdgeInsets padding;
+  final double minHeight;
   final VoidCallback onPlay;
   final ValueChanged<double> onScrollRatioChanged;
 
@@ -84,6 +85,7 @@ class PlayerOverlayLayout
     return _RenderPlayerOverlayLayout(
       color: color,
       padding: padding,
+      minHeight: minHeight,
       onPlay: onPlay,
       onScrollRatioChanged: onScrollRatioChanged,
     );
@@ -96,7 +98,8 @@ class PlayerOverlayLayout
   ) {
     renderObject
       ..color = color
-      ..padding = padding;
+      ..padding = padding
+      ..minHeight = minHeight;
   }
 }
 
@@ -109,9 +112,11 @@ class _RenderPlayerOverlayLayout extends RenderBox
   _RenderPlayerOverlayLayout({
     required this._color,
     required this._padding,
+    double minHeight = _kMinHeight,
     required VoidCallback onPlay,
     required this._onScrollRatioChanged,
-  }) : _paint = Paint()
+  }) : _minHeight = minHeight,
+       _paint = Paint()
          ..color = _color
          ..isAntiAlias = false {
     _tapGestureRecognizer = TapGestureRecognizer()..onTap = onPlay;
@@ -146,6 +151,13 @@ class _RenderPlayerOverlayLayout extends RenderBox
     markNeedsLayout();
   }
 
+  double _minHeight;
+  set minHeight(double value) {
+    if (_minHeight == value) return;
+    _minHeight = value;
+    markNeedsLayout();
+  }
+
   @override
   void performLayout() {
     final constraints = this.constraints;
@@ -154,8 +166,10 @@ class _RenderPlayerOverlayLayout extends RenderBox
     size = constraints.biggest;
 
     final padding = _padding;
+    final barHeight = _minHeight - padding.top - padding.bottom;
+    final itemDy = padding.top + (barHeight - _itemHeight) / 2;
     final leading = this.leading..layout(_leadingC);
-    setOffset(leading, Offset(padding.left, _itemDy));
+    setOffset(leading, Offset(padding.left, itemDy));
 
     final content = this.content;
     final contentSize =
@@ -165,22 +179,23 @@ class _RenderPlayerOverlayLayout extends RenderBox
       Offset(
         padding.left +
             (maxWidth - padding.horizontal - contentSize.width) / 2,
-        (_kMinHeight - contentSize.height) / 2,
+        padding.top + (barHeight - contentSize.height) / 2,
       ),
     );
 
     final action = this.action..layout(_actionC);
     setOffset(
       action,
-      Offset(maxWidth - padding.right - _itemWidth, _itemDy),
+      Offset(maxWidth - padding.right - _itemWidth, itemDy),
     );
 
     if (constraints is VideoBoxConstraints) {
       final minVideoHeight = constraints.minVideoHeight;
       if (minVideoHeight > maxHeight) {
-        final scrollRatio =
-            (minVideoHeight - maxHeight).toPrecision(2) /
-            (minVideoHeight - _kMinHeight).toPrecision(2);
+        final denom = (minVideoHeight - _minHeight).toPrecision(2);
+        final scrollRatio = denom <= 0
+            ? 1.0
+            : (minVideoHeight - maxHeight).toPrecision(2) / denom;
         _updateScrollRatio(clampDouble(scrollRatio, 0.0, 1.0));
       } else {
         _updateScrollRatio(0.0);

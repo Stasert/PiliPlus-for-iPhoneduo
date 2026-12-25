@@ -37,12 +37,14 @@ class VideoCoverLayout
     required this.playIcon,
     required this.toolbar,
     required this.onPlay,
+    this.topOffset = 0.0,
   });
 
   final Widget cover;
   final Widget playIcon;
   final Widget toolbar;
   final VoidCallback onPlay;
+  final double topOffset;
 
   @override
   Iterable<_VideoCoverType> get slots => _VideoCoverType.values;
@@ -59,6 +61,7 @@ class VideoCoverLayout
     return _RenderVideoCoverLayout(
       onPlay: onPlay,
       padding: _sidePadding(context),
+      topOffset: topOffset,
     );
   }
 
@@ -67,7 +70,9 @@ class VideoCoverLayout
     BuildContext context,
     _RenderVideoCoverLayout renderObject,
   ) {
-    renderObject.padding = _sidePadding(context);
+    renderObject
+      ..padding = _sidePadding(context)
+      ..topOffset = topOffset;
   }
 
   /// 封面铺满，上面的按钮和播放图标避开左右安全区（例如 iPhone Duo 合上时
@@ -87,7 +92,8 @@ class _RenderVideoCoverLayout extends RenderBox
   _RenderVideoCoverLayout({
     required this.onPlay,
     required this._padding,
-  }) {
+    double topOffset = 0.0,
+  }) : _topOffset = topOffset {
     _tapGestureRecognizer = TapGestureRecognizer()..onTap = onPlay;
   }
 
@@ -97,6 +103,13 @@ class _RenderVideoCoverLayout extends RenderBox
   set padding(EdgeInsets value) {
     if (_padding == value) return;
     _padding = value;
+    markNeedsLayout();
+  }
+
+  double _topOffset;
+  set topOffset(double value) {
+    if (_topOffset == value) return;
+    _topOffset = value;
     markNeedsLayout();
   }
 
@@ -141,7 +154,7 @@ class _RenderVideoCoverLayout extends RenderBox
           height: _kMinHeight,
         ),
       );
-    setOffset(toolbar, Offset(_padding.left, 0));
+    setOffset(toolbar, Offset(_padding.left, _topOffset));
 
     size = constraints.biggest;
   }

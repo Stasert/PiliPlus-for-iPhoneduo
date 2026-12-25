@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart'
     show RenderBox, RenderObject, RenderView;
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:PiliPlus/common/widgets/rail_page_view.dart';
 import 'package:PiliPlus/pages/video/widgets/inner_video_split_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/video_detail_body_insets.dart';
@@ -554,7 +556,10 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
         fullScreen: player.isFullScreen.value,
         locked: player.controlsLock.value,
         frame: _nativeVideoFrame,
-        collapsed: _usesOuterPortraitLayout && _nativeVideoCollapsed,
+        collapsed:
+            (_usesOuterPortraitLayout ||
+                IOSNativeTabBar.isInnerPortraitMode(context)) &&
+            _nativeVideoCollapsed,
         paused: !player.playerStatus.isPlaying,
         detailsBackgroundDark: colorScheme.brightness == Brightness.dark,
       ),
@@ -575,6 +580,7 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
     final size = MediaQuery.sizeOf(context);
     final portrait = size.height >= size.width;
     videoDetailController.isPortrait = portrait;
+    final isInnerPortrait = IOSNativeTabBar.isInnerPortraitMode(context);
     if (videoDetailController.removeSafeArea) {
       final viewPadding = MediaQuery.viewPaddingOf(context);
       padding = EdgeInsets.only(
@@ -583,7 +589,8 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
       );
       return;
     }
-    padding = MediaQuery.viewPaddingOf(context);
+    final viewPadding = MediaQuery.viewPaddingOf(context);
+    padding = isInnerPortrait ? viewPadding.copyWith(top: 0) : viewPadding;
   }
 
   @override
@@ -743,6 +750,11 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
     );
   }
 
+  double get _collapsedHeaderHeight =>
+      IOSNativeTabBar.isInnerPortraitMode(context)
+      ? math.max(kToolbarHeight, IOSNativeTabBar.nativeTopChromeClearance(context))
+      : kToolbarHeight;
+
   double _pinnedHeaderSliverHeightBuilder(double viewportDimension) {
     if (!isShowing) return videoDetailController.lastPinnedHeight;
     if (videoDetailController.tmpVideoHeight case final height?) {
@@ -754,7 +766,7 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
         ? viewportDimension
         : (plPlayerController?.playerStatus.isPlaying ?? false)
         ? videoDetailController.minVideoHeight
-        : kToolbarHeight;
+        : _collapsedHeaderHeight;
   }
 
   List<Widget> _headerSliverBuilder(bool isPipMode) {
@@ -774,6 +786,7 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
         isVertical: videoDetailController.isVertical.value,
         isFullScreen: isFullScreen || !isPortrait || isPipMode,
         callback: videoDetailController.onSetVideoConstraints,
+        minExtent: _collapsedHeaderHeight,
         maxHeightLimit: maxHeightLimit,
         onCollapsedChanged: _onNativeVideoCollapsed,
         child: videoPlayer(),
@@ -783,7 +796,7 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
 
   Widget _layoutV(bool isPipMode) {
     final isFullScreen = this.isFullScreen;
-    return VideoVLayout(
+    final layout = VideoVLayout(
       padding: padding,
       isFullScreen: isFullScreen,
       appBar: PlatformUtils.isDesktop ? null : Obx(_buildAppBar),
@@ -821,6 +834,27 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
         ),
       ),
     );
+    if (!IOSNativeTabBar.isInnerPortraitMode(context)) {
+      return layout;
+    }
+    return Obx(() {
+      final scrollRatio = videoDetailController.scrollRatio.value;
+      final brightness = colorScheme.brightness;
+      final collapsed = scrollRatio >= 0.5;
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle(
+          statusBarBrightness: collapsed ? brightness : Brightness.dark,
+          statusBarIconBrightness: collapsed
+              ? brightness.reverse
+              : Brightness.light,
+          statusBarColor: Colors.transparent,
+          systemStatusBarContrastEnforced: false,
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarIconBrightness: brightness.reverse,
+        ),
+        child: layout,
+      );
+    });
   }
 
   BuildContext? _overlayContext;
@@ -853,12 +887,23 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
         ),
       ],
     );
+    final isInnerPortrait = IOSNativeTabBar.isInnerPortraitMode(context);
+    final innerStatusRight = IOSNativeTabBar.innerPortraitStatusCornerWidth(
+      context,
+    );
+    final collapsedHeight = _collapsedHeaderHeight;
     return PlayerOverlayLayout(
       onPlay: _overlayPlay,
       color: colorScheme.surface,
+      minHeight: collapsedHeight,
       // 背景铺满，按钮避开左右安全区（iPhone Duo 合上时摄像头在竖状态栏里，
-      // 竖状态栏隐藏后安全区仍在），和播放器控件一样
-      padding: EdgeInsets.only(left: padding.left, right: padding.right),
+      // 竖状态栏隐藏后安全区仍在），展开竖屏时与状态栏行对齐并避让右上状态图标
+      padding: EdgeInsets.only(
+        top: isInnerPortrait ? IOSNativeTabBar.innerPortraitRowTop(context) : 0,
+        bottom: isInnerPortrait ? 12 : 0,
+        left: padding.left,
+        right: padding.right + innerStatusRight,
+      ),
       onScrollRatioChanged: videoDetailController.scrollRatio.call,
       leading: Row(
         mainAxisSize: .min,
@@ -1801,7 +1846,12 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
 
   Widget _buildManualPlay() {
     if (!videoDetailController.autoPlay) {
+      final isInnerPortrait = IOSNativeTabBar.isInnerPortraitMode(context);
+      final coverTopOffset = isInnerPortrait
+          ? math.max(0.0, IOSNativeTabBar.innerPortraitRowTop(context) - 6.0)
+          : 0.0;
       return VideoCoverLayout(
+        topOffset: coverTopOffset,
         cover: Obx(
           () => NetworkImgLayer.adaptive(
             quality: 60,
@@ -1855,6 +1905,12 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
               ),
               const Spacer(),
               _moreBtn(Colors.white, shadows: _kIconShaows),
+              if (IOSNativeTabBar.isInnerPortraitMode(context))
+                SizedBox(
+                  width: IOSNativeTabBar.innerPortraitStatusCornerWidth(
+                    context,
+                  ),
+                ),
             ],
           ),
         ),
