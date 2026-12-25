@@ -22,6 +22,7 @@ import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -285,7 +286,9 @@ class MineController extends GetxController with AccountMixin {
     final newVal = nextThemeType;
     themeType.value = newVal;
     GStorage.setting.put(SettingBoxKey.themeMode, newVal.index);
-    Get.changeThemeMode(ThemeUtils.themeMode = newVal.toThemeMode);
+    final mode = ThemeUtils.themeMode = newVal.toThemeMode;
+    IOSNativeTabBar.setFollowSystemAppearance(mode == ThemeMode.system);
+    Get.changeThemeMode(mode);
   }
 
   void push(String name) {

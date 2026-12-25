@@ -72,7 +72,71 @@ struct DuoRailPlacement {
   }
 }
 
+struct PersistedSurfaceAppearance {
+  let colorARGB: Int
+  let dark: Bool
+  let followSystem: Bool
+  let accentARGB: Int?
+  let onAccentARGB: Int?
+
+  private static let colorKey = "piliplus.surfaceAppearance.color"
+  private static let darkKey = "piliplus.surfaceAppearance.dark"
+  private static let followSystemKey = "piliplus.surfaceAppearance.followSystem"
+  private static let accentKey = "piliplus.surfaceAppearance.accent"
+  private static let onAccentKey = "piliplus.surfaceAppearance.onAccent"
+
+  static func load() -> PersistedSurfaceAppearance? {
+    let defaults = UserDefaults.standard
+    guard let color = defaults.object(forKey: colorKey) as? Int else { return nil }
+    let dark = defaults.bool(forKey: darkKey)
+    let followSystem = defaults.object(forKey: followSystemKey) as? Bool ?? true
+    let accent = defaults.object(forKey: accentKey) as? Int
+    let onAccent = defaults.object(forKey: onAccentKey) as? Int
+    return PersistedSurfaceAppearance(
+      colorARGB: color,
+      dark: dark,
+      followSystem: followSystem,
+      accentARGB: accent,
+      onAccentARGB: onAccent)
+  }
+
+  static func save(colorARGB: Int, dark: Bool, followSystem: Bool, accentARGB: Int?, onAccentARGB: Int?) {
+    let defaults = UserDefaults.standard
+    defaults.set(colorARGB, forKey: colorKey)
+    defaults.set(dark, forKey: darkKey)
+    defaults.set(followSystem, forKey: followSystemKey)
+    if let accentARGB { defaults.set(accentARGB, forKey: accentKey) }
+    if let onAccentARGB { defaults.set(onAccentARGB, forKey: onAccentKey) }
+  }
+
+  static func saveFollowSystem(_ followSystem: Bool) {
+    UserDefaults.standard.set(followSystem, forKey: followSystemKey)
+  }
+
+  static func color(fromARGB argb: Int) -> UIColor {
+    UIColor(
+      red: CGFloat((argb >> 16) & 255) / 255,
+      green: CGFloat((argb >> 8) & 255) / 255,
+      blue: CGFloat(argb & 255) / 255,
+      alpha: CGFloat((argb >> 24) & 255) / 255)
+  }
+
+  func resolvedSurfaceColor(systemStyle: UIUserInterfaceStyle) -> UIColor {
+    if followSystem {
+      let systemDark = systemStyle == .dark
+      return dark == systemDark ? Self.color(fromARGB: colorARGB) : .systemBackground
+    }
+    return Self.color(fromARGB: colorARGB)
+  }
+
+  var overrideStyle: UIUserInterfaceStyle {
+    followSystem ? .unspecified : (dark ? .dark : .light)
+  }
+}
+
 class SceneDelegate: FlutterSceneDelegate {
+  private var windowTraitRegistration: Any?
+
   @available(iOS 26.0, *)
   override func preferredWindowingControlStyle(
     for windowScene: UIWindowScene
@@ -98,8 +162,29 @@ class SceneDelegate: FlutterSceneDelegate {
       let window,
       let flutterViewController = window.rootViewController as? FlutterViewController
     {
-      let tabs = NativeTabBarController(flutterViewController: flutterViewController)
+      let savedAppearance = PersistedSurfaceAppearance.load()
+      let systemStyle = window.traitCollection.userInterfaceStyle
+      let initialColor = savedAppearance?.resolvedSurfaceColor(systemStyle: systemStyle) ?? .systemBackground
+      let initialStyle = savedAppearance?.overrideStyle ?? .unspecified
+      window.backgroundColor = initialColor
+
+      let tabs = NativeTabBarController(
+        flutterViewController: flutterViewController,
+        initialAppearance: savedAppearance,
+        initialColor: initialColor)
       let navigation = NativePageNavigationController(rootViewController: tabs)
+      navigation.overrideUserInterfaceStyle = initialStyle
+      navigation.view.backgroundColor = initialColor
+      if let savedAppearance {
+        let initialDark = savedAppearance.followSystem ? (systemStyle == .dark) : savedAppearance.dark
+        if let accentARGB = savedAppearance.accentARGB {
+          let accent = PersistedSurfaceAppearance.color(fromARGB: accentARGB)
+          let onAccent = savedAppearance.onAccentARGB.map(PersistedSurfaceAppearance.color(fromARGB:)) ?? .white
+          navigation.setAccentAppearance(accent: accent, onAccent: onAccent, dark: initialDark)
+        } else {
+          navigation.setAppearanceDark(initialDark)
+        }
+      }
       navigation.onInteractionBlockChanged = { [weak tabs] blocked in
         tabs?.setInteractionBlocked(blocked)
       }
@@ -134,6 +219,9 @@ class SceneDelegate: FlutterSceneDelegate {
       navigation.onInnerPortraitTopMetricsChange = { [weak tabs] metrics in
         tabs?.notifyInnerPortraitTopMetrics(metrics)
       }
+      windowTraitRegistration = window.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak tabs] (window: UIWindow, _) in
+        tabs?.systemInterfaceStyleDidChange(window.traitCollection.userInterfaceStyle)
+      }
       window.rootViewController = navigation
     }
   }
@@ -147,9 +235,30 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
   private let flutterViewController: FlutterViewController
   private var channel: FlutterMethodChannel?
 
-  init(flutterViewController: FlutterViewController) {
+  init(
+    flutterViewController: FlutterViewController,
+    initialAppearance: PersistedSurfaceAppearance? = nil,
+    initialColor: UIColor? = nil
+  ) {
     self.flutterViewController = flutterViewController
     super.init(nibName: nil, bundle: nil)
+    if let initialAppearance {
+      followSystemAppearance = initialAppearance.followSystem
+      surfaceDarkAppearance = initialAppearance.dark
+    }
+    surfaceColor = initialColor
+    let initialStyle = initialAppearance?.overrideStyle ?? .unspecified
+    overrideUserInterfaceStyle = initialStyle
+    flutterViewController.overrideUserInterfaceStyle = initialStyle
+    if let initialColor {
+      view.backgroundColor = initialColor
+      flutterViewController.view.backgroundColor = initialColor
+    }
+    if let accentARGB = initialAppearance?.accentARGB {
+      let accent = PersistedSurfaceAppearance.color(fromARGB: accentARGB)
+      tabBar.tintColor = accent
+      view.tintColor = accent
+    }
     delegate = self
     let channel = FlutterMethodChannel(
       name: "piliplus/native_tab_bar",
@@ -209,7 +318,7 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
     if flutterViewController.view.layer.isOpaque != opaque { flutterViewController.view.layer.isOpaque = opaque }
     guard flutterSurface !== surface else { return }
     flutterSurface = surface
-    flutterViewController.view.backgroundColor = opaque ? .systemBackground : .clear
+    flutterViewController.view.backgroundColor = opaque ? (surfaceColor ?? .systemBackground) : .clear
     for host in viewControllers?.compactMap({ $0 as? FlutterHostViewController }) ?? [] {
       host.setFlutterSurface(surface)
     }
@@ -298,6 +407,9 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
 
   private func makeHost() -> FlutterHostViewController {
     let host = FlutterHostViewController()
+    if let color = surfaceColor {
+      host.view.backgroundColor = color
+    }
     host.setFlutterSurface(flutterSurface)
     host.onSafeAreaChange = { [weak self, weak host] insets in
       guard let self, let host else { return }
@@ -435,34 +547,47 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
     switch call.method {
     case "setSurfaceAppearance":
       if let args = call.arguments as? [String: Any], let argb = args["color"] as? Int {
-        let color = UIColor(red: CGFloat((argb >> 16) & 255) / 255,
-          green: CGFloat((argb >> 8) & 255) / 255, blue: CGFloat(argb & 255) / 255,
-          alpha: CGFloat((argb >> 24) & 255) / 255)
+        let color = PersistedSurfaceAppearance.color(fromARGB: argb)
         let dark = args["dark"] as? Bool ?? false
+        let followSystem = args["followSystem"] as? Bool ?? followSystemAppearance
+        let accentArgb = args["accent"] as? Int
+        let onAccentArgb = args["onAccent"] as? Int
         surfaceDarkAppearance = dark
-        let style: UIUserInterfaceStyle = effectiveStatusInterfaceStyle()
-        overrideUserInterfaceStyle = style
+        followSystemAppearance = followSystem
+        surfaceColor = color
+        PersistedSurfaceAppearance.save(
+          colorARGB: argb,
+          dark: dark,
+          followSystem: followSystem,
+          accentARGB: accentArgb,
+          onAccentARGB: onAccentArgb)
+        applySurfaceAppearanceStyle()
+        view.window?.backgroundColor = color
         view.backgroundColor = color
-        navigationHost?.overrideUserInterfaceStyle = style
         navigationHost?.view.backgroundColor = color
-        if let accentArgb = args["accent"] as? Int {
-          let accent = UIColor(red: CGFloat((accentArgb >> 16) & 255) / 255,
-            green: CGFloat((accentArgb >> 8) & 255) / 255, blue: CGFloat(accentArgb & 255) / 255,
-            alpha: CGFloat((accentArgb >> 24) & 255) / 255)
-          let onAccent: UIColor
-          if let onAccentArgb = args["onAccent"] as? Int {
-            onAccent = UIColor(red: CGFloat((onAccentArgb >> 16) & 255) / 255,
-              green: CGFloat((onAccentArgb >> 8) & 255) / 255, blue: CGFloat(onAccentArgb & 255) / 255,
-              alpha: CGFloat((onAccentArgb >> 24) & 255) / 255)
-          } else {
-            onAccent = .white
-          }
+        for host in viewControllers?.compactMap({ $0 as? FlutterHostViewController }) ?? [] {
+          host.view.backgroundColor = color
+        }
+        if !hasVerticalBar {
+          flutterViewController.view.backgroundColor = color
+        }
+        if let accentArgb {
+          let accent = PersistedSurfaceAppearance.color(fromARGB: accentArgb)
+          let onAccent = onAccentArgb.map(PersistedSurfaceAppearance.color(fromARGB:)) ?? .white
           tabBar.tintColor = accent
           view.tintColor = accent
           navigationHost?.setAccentAppearance(accent: accent, onAccent: onAccent, dark: dark)
         } else {
           navigationHost?.setAppearanceDark(dark)
         }
+      }
+      result(nil)
+    case "setFollowSystemAppearance":
+      let follow = call.arguments as? Bool ?? true
+      followSystemAppearance = follow
+      PersistedSurfaceAppearance.saveFollowSystem(follow)
+      if applySurfaceAppearanceStyle() {
+        applyStatusBarAppearanceUpdate(animated: false)
       }
       result(nil)
     case "setRailTransition":
@@ -669,13 +794,59 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
   private var sentInnerPortraitStatusHidden = false
   private var videoRailStatusBarStyle: UIStatusBarStyle?
   private var surfaceDarkAppearance = false
+  private var followSystemAppearance = true
+  private var surfaceColor: UIColor?
+
+  private var isInnerPortraitVideoDarkOverride: Bool {
+    isInnerPortrait && canGoBack && videoChrome != nil
+      && !(videoChrome?["collapsed"] as? Bool ?? false)
+  }
 
   private func effectiveStatusInterfaceStyle() -> UIUserInterfaceStyle {
-    if isInnerPortrait, canGoBack, let video = videoChrome,
-      !(video["collapsed"] as? Bool ?? false) {
+    if isInnerPortraitVideoDarkOverride {
       return .dark
     }
+    if followSystemAppearance {
+      return .unspecified
+    }
     return surfaceDarkAppearance ? .dark : .light
+  }
+
+  private func effectiveFlutterInterfaceStyle() -> UIUserInterfaceStyle {
+    if followSystemAppearance {
+      if isInnerPortraitVideoDarkOverride {
+        // Keep Flutter aligned with real system appearance while ancestors
+        // override to .dark for crisp white status icons over dark video.
+        let systemStyle = view.window?.traitCollection.userInterfaceStyle ?? .unspecified
+        if systemStyle != .unspecified { return systemStyle }
+        return surfaceDarkAppearance ? .dark : .light
+      }
+      return .unspecified
+    }
+    return surfaceDarkAppearance ? .dark : .light
+  }
+
+  @discardableResult
+  private func applySurfaceAppearanceStyle() -> Bool {
+    let uiStyle = effectiveStatusInterfaceStyle()
+    let flutterStyle = effectiveFlutterInterfaceStyle()
+    let uiStyleChanged = overrideUserInterfaceStyle != uiStyle
+      || navigationHost?.overrideUserInterfaceStyle != uiStyle
+    if overrideUserInterfaceStyle != uiStyle {
+      overrideUserInterfaceStyle = uiStyle
+    }
+    if navigationHost?.overrideUserInterfaceStyle != uiStyle {
+      navigationHost?.overrideUserInterfaceStyle = uiStyle
+    }
+    if flutterViewController.overrideUserInterfaceStyle != flutterStyle {
+      flutterViewController.overrideUserInterfaceStyle = flutterStyle
+    }
+    return uiStyleChanged
+  }
+
+  func systemInterfaceStyleDidChange(_ style: UIUserInterfaceStyle) {
+    guard followSystemAppearance else { return }
+    applySurfaceAppearanceStyle()
   }
 
   private func applyStatusBarAppearanceUpdate(animated: Bool) {
@@ -718,13 +889,7 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
     let style = statusBarStyleOverVideoDetails()
     let styleChanged = style != videoRailStatusBarStyle
     videoRailStatusBarStyle = style
-    let uiStyle = effectiveStatusInterfaceStyle()
-    let uiStyleChanged = overrideUserInterfaceStyle != uiStyle
-      || navigationHost?.overrideUserInterfaceStyle != uiStyle
-    if uiStyleChanged {
-      overrideUserInterfaceStyle = uiStyle
-      navigationHost?.overrideUserInterfaceStyle = uiStyle
-    }
+    let uiStyleChanged = applySurfaceAppearanceStyle()
     let innerHiddenChanged = innerHidden != sentInnerPortraitStatusHidden
     sentInnerPortraitStatusHidden = innerHidden
     guard hidden != sentVerticalBarHidden else {
@@ -1009,7 +1174,18 @@ class DuoFlutterViewController: FlutterViewController {
   private var isHingeOpen = false
 
   override func viewDidLoad() {
+    let saved = PersistedSurfaceAppearance.load()
+    if let saved {
+      overrideUserInterfaceStyle = saved.overrideStyle
+    }
     super.viewDidLoad()
+    let systemStyle = view.window?.traitCollection.userInterfaceStyle ?? traitCollection.userInterfaceStyle
+    let initialColor = saved?.resolvedSurfaceColor(systemStyle: systemStyle) ?? .systemBackground
+    view.backgroundColor = initialColor
+    if let saved, !saved.followSystem {
+      splashScreenView?.overrideUserInterfaceStyle = saved.overrideStyle
+    }
+    splashScreenView?.backgroundColor = initialColor
     // UIHinge ships in the iOS 27.1 SDK (Xcode 27, Swift 6.4); older Xcode
     // versions build without hinge handling.
     #if compiler(>=6.4)

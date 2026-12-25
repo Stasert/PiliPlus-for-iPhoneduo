@@ -19,6 +19,7 @@ import 'package:PiliPlus/pages/setting/widgets/popup_item.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -107,9 +108,11 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
                       SettingBoxKey.themeMode,
                       result.index,
                     );
-                    Get.changeThemeMode(
-                      ThemeUtils.themeMode = result.toThemeMode,
+                    final mode = ThemeUtils.themeMode = result.toThemeMode;
+                    IOSNativeTabBar.setFollowSystemAppearance(
+                      mode == ThemeMode.system,
                     );
+                    Get.changeThemeMode(mode);
                   }
                 },
                 leading: const Icon(Icons.flashlight_on_outlined),

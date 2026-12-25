@@ -36,6 +36,7 @@ import 'package:PiliPlus/utils/mobile_observer.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/update.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -348,6 +349,7 @@ class _MainAppState extends PopScopeState<MainApp>
     IOSNativeTabBar.setSurfaceAppearance(
       color: Theme.of(context).canvasColor.toARGB32(),
       dark: _colorScheme.brightness == Brightness.dark,
+      followSystem: ThemeUtils.themeMode == ThemeMode.system,
       accent: _colorScheme.primary.toARGB32(),
       onAccent: _colorScheme.onPrimary.toARGB32(),
     );

@@ -488,6 +488,7 @@ abstract final class IOSNativeTabBar {
   static void setSurfaceAppearance({
     required int color,
     required bool dark,
+    required bool followSystem,
     int? accent,
     int? onAccent,
   }) {
@@ -495,6 +496,7 @@ abstract final class IOSNativeTabBar {
     final previous = _surfaceAppearance;
     if (previous?['color'] == color &&
         previous?['dark'] == dark &&
+        previous?['followSystem'] == followSystem &&
         previous?['accent'] == accent &&
         previous?['onAccent'] == onAccent) {
       return;
@@ -502,10 +504,26 @@ abstract final class IOSNativeTabBar {
     _surfaceAppearance = {
       'color': color,
       'dark': dark,
+      'followSystem': followSystem,
       'accent': ?accent,
       'onAccent': ?onAccent,
     };
     _invokeNavigation('setSurfaceAppearance', _surfaceAppearance!);
+  }
+
+  static void setFollowSystemAppearance(bool followSystem) {
+    if (!isAvailable) return;
+    final previous = _surfaceAppearance;
+    if (previous != null && previous['followSystem'] == followSystem) {
+      return;
+    }
+    if (previous != null) {
+      _surfaceAppearance = {
+        ...previous,
+        'followSystem': followSystem,
+      };
+    }
+    _invokeNavigation('setFollowSystemAppearance', followSystem);
   }
 
   /// Sent directly per animation frame, ahead of the coalesced page-owner update.

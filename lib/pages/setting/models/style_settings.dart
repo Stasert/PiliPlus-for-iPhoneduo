@@ -40,6 +40,7 @@ import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/ios/foldable_helper.dart';
+import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -899,7 +900,9 @@ void _setThemeType(ThemeType value, VoidCallback setState) {
     Get.find<MineController>().themeType.value = value;
   } catch (_) {}
   GStorage.setting.put(SettingBoxKey.themeMode, value.index);
-  Get.changeThemeMode(ThemeUtils.themeMode = value.toThemeMode);
+  final mode = ThemeUtils.themeMode = value.toThemeMode;
+  IOSNativeTabBar.setFollowSystemAppearance(mode == ThemeMode.system);
+  Get.changeThemeMode(mode);
   setState();
 }
 
