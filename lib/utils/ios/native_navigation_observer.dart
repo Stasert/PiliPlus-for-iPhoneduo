@@ -25,6 +25,7 @@ class NativeNavigationObserver extends NavigatorObserver {
   final ValueChanged<NativeRailTransition>? onRailTransition;
   Animation<double>? _railAnimation;
   PageRoute<dynamic>? _railRoute;
+  Route<dynamic>? _railDestination;
   int _transitionID = 0;
   bool _returning = false;
   bool _rootBoundary = true;
@@ -32,11 +33,15 @@ class NativeNavigationObserver extends NavigatorObserver {
   bool? _returnCommitted;
   int _finishGeneration = 0;
 
+  Route<dynamic>? get railRoute => _railRoute;
+  Route<dynamic>? get railDestination => _railDestination;
+
   void _watchRail(
     PageRoute<dynamic> route, {
     required bool returning,
     bool interactive = false,
     bool rootBoundary = true,
+    Route<dynamic>? destination,
   }) {
     _finishGeneration++;
     _unwatchRail();
@@ -54,6 +59,7 @@ class NativeNavigationObserver extends NavigatorObserver {
     _interactiveDrag = interactive;
     _returnCommitted = returning && !interactive ? true : null;
     _railRoute = route;
+    _railDestination = destination;
     _railAnimation = animation;
     animation
       ..addListener(_railTick)
@@ -64,10 +70,18 @@ class NativeNavigationObserver extends NavigatorObserver {
   void _railTick() {
     final animation = _railAnimation;
     if (animation == null) return;
+    final rawProgress = animation.value.clamp(0.0, 1.0);
+    final slideOffset = _returning
+        ? (_interactiveDrag
+              ? (1.0 - rawProgress)
+              : (1.0 - Curves.easeInToLinear.transform(rawProgress)))
+        : (1.0 - Curves.linearToEaseOut.transform(rawProgress));
     onRailTransition?.call(
       NativeRailTransition(
         id: _transitionID,
-        secondary: _rootBoundary ? animation.value.clamp(0, 1) : 1,
+        secondary: _rootBoundary ? rawProgress : 1,
+        progress: rawProgress,
+        slideOffset: slideOffset.clamp(0.0, 1.0),
         active: true,
         returning: _returning,
         interactive: _interactiveDrag,
@@ -100,6 +114,8 @@ class NativeNavigationObserver extends NavigatorObserver {
         NativeRailTransition(
           id: id,
           secondary: settledSecondary,
+          progress: secondary,
+          slideOffset: (1.0 - secondary).clamp(0.0, 1.0),
           active: false,
           returning: returning,
         ),
@@ -128,6 +144,7 @@ class NativeNavigationObserver extends NavigatorObserver {
     _railAnimation?.removeStatusListener(_railStatus);
     _railAnimation = null;
     _railRoute = null;
+    _railDestination = null;
   }
 
   @override
@@ -141,6 +158,7 @@ class NativeNavigationObserver extends NavigatorObserver {
         returning: true,
         interactive: true,
         rootBoundary: previousRoute.isFirst,
+        destination: previousRoute,
       );
     }
   }
@@ -227,6 +245,7 @@ class NativeNavigationObserver extends NavigatorObserver {
         route,
         returning: false,
         rootBoundary: _routes.length == 2 && _routes.first.isFirst,
+        destination: previousRoute,
       );
     } else if (_railAnimation != null) {
       _finishRail(1);
@@ -245,6 +264,7 @@ class NativeNavigationObserver extends NavigatorObserver {
         route,
         returning: true,
         rootBoundary: _routes.length == 1 && _routes.first.isFirst,
+        destination: _routes.last,
       );
     }
     if (_railRoute == route && _returning) {
@@ -304,24 +324,33 @@ class NativeRailTransition {
     required this.secondary,
     required this.active,
     required this.returning,
+    this.progress,
+    this.slideOffset,
     this.interactive = false,
     this.committed,
     this.destinationSecondary,
   });
   final int id;
   final double secondary;
+  final double? progress;
+  final double? slideOffset;
   final bool active;
   final bool returning;
   final bool interactive;
   final bool? committed;
   final double? destinationSecondary;
-  Map<String, Object> toMap() => {
-    'id': id,
-    'secondary': secondary,
-    'active': active,
-    'returning': returning,
-    'interactive': interactive,
-    'committed': ?committed,
-    'destinationSecondary': ?destinationSecondary,
-  };
+  Map<String, Object> toMap() {
+    final resolvedProgress = progress ?? secondary;
+    return {
+      'id': id,
+      'secondary': secondary,
+      'progress': resolvedProgress,
+      'slideOffset': slideOffset ?? (1.0 - resolvedProgress).clamp(0.0, 1.0),
+      'active': active,
+      'returning': returning,
+      'interactive': interactive,
+      'committed': ?committed,
+      'destinationSecondary': ?destinationSecondary,
+    };
+  }
 }

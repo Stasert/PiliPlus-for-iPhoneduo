@@ -1173,22 +1173,36 @@ final class DuoFlutterSurfaceView: UIView {
 struct DuoRailTransition {
   let id: Int
   let secondary: CGFloat
+  let progress: CGFloat
+  let slideOffset: CGFloat
   let active: Bool
   let returning: Bool
   let interactive: Bool
   let committed: Bool?
   let destinationSecondary: CGFloat?
+  let searchSlideOut: Bool
   init?(_ arguments: Any?) {
     guard let map = arguments as? [String: Any], let id = map["id"] as? Int,
       let value = map["secondary"] as? Double, value.isFinite,
       let active = map["active"] as? Bool, let returning = map["returning"] as? Bool else { return nil }
     self.id = id
     secondary = min(1, max(0, CGFloat(value)))
+    if let p = map["progress"] as? Double, p.isFinite {
+      progress = min(1, max(0, CGFloat(p)))
+    } else {
+      progress = secondary
+    }
+    if let s = map["slideOffset"] as? Double, s.isFinite {
+      slideOffset = min(1, max(0, CGFloat(s)))
+    } else {
+      slideOffset = 1 - progress
+    }
     self.active = active
     self.returning = returning
     interactive = map["interactive"] as? Bool ?? false
     committed = (map["committed"] as? Bool) ?? (returning && !interactive ? true : nil)
     destinationSecondary = (map["destinationSecondary"] as? Double).map { min(1, max(0, CGFloat($0))) }
+    searchSlideOut = map["searchSlideOut"] as? Bool ?? false
   }
 }
 
@@ -1820,7 +1834,12 @@ private final class DuoGlassSearchBarModel: ObservableObject {
 @available(iOS 26.0, *)
 private struct DuoGlassSearchBarView: View {
   @ObservedObject var model: DuoGlassSearchBarModel
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Namespace private var glassNamespace
+
+  private var morphTransition: GlassEffectTransition {
+    reduceMotion ? .materialize : .matchedGeometry
+  }
 
   var body: some View {
     GlassEffectContainer(spacing: 8) {
@@ -1839,67 +1858,60 @@ private struct DuoGlassSearchBarView: View {
             .buttonStyle(.plain)
             .glassEffect(Glass.regular.interactive(), in: .circle)
             .glassEffectID("searchBack", in: glassNamespace)
-            .glassEffectTransition(.materialize)
+            .glassEffectTransition(morphTransition)
             .accessibilityLabel("返回")
             .accessibilityIdentifier("piliplus.glass.searchBack")
           }
 
-          if model.editable {
-            HStack(spacing: 8) {
-              Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 18, height: 18)
-              Spacer(minLength: 0)
-              if !model.text.isEmpty {
-                Button {
-                  model.text = ""
-                  model.onClear?()
-                } label: {
-                  Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 16, weight: .regular))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 36)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("清空")
-                .accessibilityIdentifier("piliplus.glass.searchClear")
-              }
+          // Single persistent Liquid Glass capsule across Search <-> SearchResult
+          // so switching editable/read-only smoothly morphs width and merges/buds
+          // trailing action circles without tearing down the glass surface.
+          HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+              .font(.system(size: 15, weight: .medium))
+              .foregroundStyle(.secondary)
+              .frame(width: 18, height: 18)
+            ZStack(alignment: .leading) {
+              Text(model.text.isEmpty ? (model.hint.isEmpty ? "搜索" : model.hint) : model.text)
+                .font(.system(size: 15))
+                .foregroundStyle(model.text.isEmpty ? .secondary : .primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .opacity(model.editable ? 0 : 1)
             }
-            .padding(.leading, 14)
-            .padding(.trailing, !model.text.isEmpty ? 8 : 14)
-            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
-            .glassEffect(Glass.regular, in: .capsule)
-            .glassEffectID("searchCapsule", in: glassNamespace)
-            .glassEffectTransition(.materialize)
-            .accessibilityIdentifier("piliplus.glass.searchBar")
-          } else {
-            Button {
-              model.onTapReadOnly?()
-            } label: {
-              HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                  .font(.system(size: 15, weight: .medium))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if model.editable && !model.text.isEmpty {
+              Button {
+                model.text = ""
+                model.onClear?()
+              } label: {
+                Image(systemName: "xmark.circle.fill")
+                  .font(.system(size: 16, weight: .regular))
                   .foregroundStyle(.secondary)
-                  .frame(width: 18, height: 18)
-                Text(model.text.isEmpty ? (model.hint.isEmpty ? "搜索" : model.hint) : model.text)
-                  .font(.system(size: 15))
-                  .foregroundStyle(model.text.isEmpty ? .secondary : .primary)
-                  .lineLimit(1)
-                  .truncationMode(.tail)
-                Spacer(minLength: 0)
+                  .frame(width: 28, height: 36)
+                  .contentShape(Rectangle())
               }
-              .padding(.horizontal, 14)
-              .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
-              .contentShape(Capsule())
+              .buttonStyle(.plain)
+              .transition(.opacity.combined(with: .scale(scale: 0.72)))
+              .accessibilityLabel("清空")
+              .accessibilityIdentifier("piliplus.glass.searchClear")
             }
-            .buttonStyle(.plain)
-            .glassEffect(Glass.regular.interactive(), in: .capsule)
-            .glassEffectID("searchCapsule", in: glassNamespace)
-            .glassEffectTransition(.materialize)
-            .accessibilityIdentifier("piliplus.glass.searchReadOnly")
           }
+          .padding(.leading, 14)
+          .padding(.trailing, (model.editable && !model.text.isEmpty) ? 8 : 14)
+          .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+          .contentShape(Capsule())
+          .onTapGesture {
+            if !model.editable && model.enabled {
+              model.onTapReadOnly?()
+            }
+          }
+          .glassEffect(Glass.regular.interactive(!model.editable), in: .capsule)
+          .glassEffectID("searchCapsule", in: glassNamespace)
+          .glassEffectTransition(morphTransition)
+          .accessibilityElement(children: model.editable ? .contain : .combine)
+          .accessibilityAddTraits(model.editable ? [] : .isButton)
+          .accessibilityIdentifier(model.editable ? "piliplus.glass.searchBar" : "piliplus.glass.searchReadOnly")
 
           if model.editable && model.showUid {
             Button {
@@ -1914,7 +1926,7 @@ private struct DuoGlassSearchBarView: View {
             .buttonStyle(.plain)
             .glassEffect(Glass.regular.interactive(), in: .circle)
             .glassEffectID("searchUid", in: glassNamespace)
-            .glassEffectTransition(.materialize)
+            .glassEffectTransition(morphTransition)
             .accessibilityLabel("UID搜索用户")
             .accessibilityIdentifier("piliplus.glass.searchUid")
           }
@@ -1934,7 +1946,7 @@ private struct DuoGlassSearchBarView: View {
               Glass.regular.tint(Color(uiColor: model.accentColor)).interactive(),
               in: .circle)
             .glassEffectID("searchSubmit", in: glassNamespace)
-            .glassEffectTransition(.materialize)
+            .glassEffectTransition(morphTransition)
             .accessibilityLabel("搜索")
             .accessibilityIdentifier("piliplus.glass.searchSubmit")
           }
@@ -1946,11 +1958,19 @@ private struct DuoGlassSearchBarView: View {
   }
 }
 
+private final class DuoPassThroughContainerView: UIView {
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    return hit === self ? nil : hit
+  }
+}
+
 @available(iOS 26.0, *)
 private final class DuoGlassSearchBarHost: UIView, UITextFieldDelegate {
   let model = DuoGlassSearchBarModel()
   private var overlayController: UIHostingController<DuoGlassSearchBarView>?
   private let textField = UITextField(frame: .zero)
+  private var textFieldTransitionGeneration = 0
 
   func install() {
     guard overlayController == nil else { return }
@@ -1975,6 +1995,7 @@ private final class DuoGlassSearchBarHost: UIView, UITextFieldDelegate {
     textField.clearButtonMode = .never
     textField.delegate = self
     textField.isHidden = true
+    textField.alpha = 0
     textField.accessibilityIdentifier = "piliplus.glass.searchTextField"
     textField.addTarget(self, action: #selector(editingChanged), for: .editingChanged)
     addSubview(textField)
@@ -1989,7 +2010,7 @@ private final class DuoGlassSearchBarHost: UIView, UITextFieldDelegate {
     let leftButtonsWidth: CGFloat = model.showsBack ? 52 : 0
     let rightButtonsWidth: CGFloat = (model.editable ? 52 : 0) + (model.editable && model.showUid ? 52 : 0)
     let innerLeft: CGFloat = 14 + 18 + 8
-    let innerRight: CGFloat = model.text.isEmpty ? 14 : 38
+    let innerRight: CGFloat = (model.editable && !model.text.isEmpty) ? 38 : 14
     let x = leftButtonsWidth + innerLeft
     let maxRight = bounds.width - rightButtonsWidth - innerRight
     textField.frame = CGRect(x: x, y: 4, width: max(20, maxRight - x), height: 36)
@@ -2035,6 +2056,12 @@ private final class DuoGlassSearchBarHost: UIView, UITextFieldDelegate {
     resignRequest: Bool,
     animated: Bool
   ) {
+    let wasVisible = model.visible
+    let wasEditable = model.editable
+    let reduceMotion = UIAccessibility.isReduceMotionEnabled
+    let useMotion = animated && !reduceMotion
+    let morphingMode = wasVisible && visible && wasEditable != editable
+
     let apply = {
       self.model.visible = visible
       self.model.editable = editable
@@ -2048,8 +2075,8 @@ private final class DuoGlassSearchBarHost: UIView, UITextFieldDelegate {
       self.model.accentColor = accentColor
       self.model.onAccentColor = onAccentColor
     }
-    if animated && !UIAccessibility.isReduceMotionEnabled {
-      withAnimation(.spring(duration: 0.28, bounce: 0.08)) { apply() }
+    if useMotion {
+      withAnimation(.spring(duration: 0.34, bounce: 0.12)) { apply() }
     } else {
       var transaction = Transaction(animation: nil)
       transaction.disablesAnimations = true
@@ -2058,7 +2085,6 @@ private final class DuoGlassSearchBarHost: UIView, UITextFieldDelegate {
 
     textField.tintColor = accentColor
     textField.isEnabled = visible && editable && enabled
-    textField.isHidden = !(visible && editable)
     let hintText = hint.isEmpty ? "搜索" : hint
     if textField.placeholder != hintText {
       textField.attributedPlaceholder = NSAttributedString(
@@ -2068,7 +2094,36 @@ private final class DuoGlassSearchBarHost: UIView, UITextFieldDelegate {
     if textField.markedTextRange == nil && (textField.text ?? "") != text {
       textField.text = text
     }
-    layoutTextField()
+
+    textFieldTransitionGeneration += 1
+    let generation = textFieldTransitionGeneration
+    let wantsTextField = visible && editable
+    if morphingMode && useMotion {
+      if wantsTextField && textField.isHidden {
+        textField.alpha = 0
+        textField.isHidden = false
+      }
+      UIView.animate(
+        withDuration: 0.34,
+        delay: 0,
+        usingSpringWithDamping: 0.88,
+        initialSpringVelocity: 0.1,
+        options: [.beginFromCurrentState, .allowUserInteraction]
+      ) {
+        self.layoutTextField()
+        self.textField.alpha = wantsTextField ? 1 : 0
+      } completion: { [weak self] _ in
+        guard let self, self.textFieldTransitionGeneration == generation else { return }
+        if !wantsTextField {
+          self.textField.isHidden = true
+        }
+      }
+    } else {
+      textField.layer.removeAllAnimations()
+      textField.isHidden = !wantsTextField
+      textField.alpha = wantsTextField ? 1 : 0
+      layoutTextField()
+    }
     bringSubviewToFront(textField)
 
     if !visible || !editable || resignRequest {
@@ -2798,10 +2853,13 @@ final class NativePageNavigationController: UINavigationController {
   private let innerTopTrailingHost = DuoGlassHost(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
   private let innerMineTrailingHost = DuoGlassHost(frame: CGRect(x: 0, y: 0, width: 220, height: 44))
   private let innerSearchHost = DuoGlassSearchHost(frame: CGRect(x: 0, y: 0, width: 220, height: 44))
+  private let searchBarClipView = DuoPassThroughContainerView(frame: .zero)
+  private let searchBarFadeMask = CAGradientLayer()
   private let searchBarHost = DuoGlassSearchBarHost(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
   private var searchBarOwner = 0
   private var searchBarRequested = false
   private var searchBarVisible = false
+  private var searchBarSlidingOut = false
   private var searchBarEditable = true
   private var searchBarText = ""
   private var searchBarHint = "搜索"
@@ -2919,7 +2977,13 @@ final class NativePageNavigationController: UINavigationController {
     innerSearchHost.model.onTap = { [weak self] in
       self?.requestRootTool("search")
     }
-    view.addSubview(searchBarHost)
+    searchBarClipView.backgroundColor = .clear
+    searchBarClipView.clipsToBounds = false
+    searchBarFadeMask.startPoint = CGPoint(x: 0, y: 0.5)
+    searchBarFadeMask.endPoint = CGPoint(x: 1, y: 0.5)
+    searchBarFadeMask.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+    view.addSubview(searchBarClipView)
+    searchBarClipView.addSubview(searchBarHost)
     searchBarHost.install()
     searchBarHost.isHidden = true
     searchBarHost.isUserInteractionEnabled = false
@@ -3188,17 +3252,23 @@ final class NativePageNavigationController: UINavigationController {
     if supportsChrome && bounds.width > 1 && bounds.height > 1 {
       onSearchBarBottomChange?(resolvedSearchBarLayout(in: bounds).frame.maxY)
     }
+    let slidingOut = railTransition?.active == true && railTransition?.searchSlideOut == true
     // Exempt the native search bar from keyboardVisible blocking so typing
-    // keeps the glass search field interactive, while still respecting modal
-    // dialogs, fullscreen, and route pop transitions.
+    // keeps the glass search field interactive. While sliding out with a
+    // popping search page, keep it mounted until the route finishes exiting.
     let shows = searchBarRequested && searchBarOwner != 0 && supportsChrome
-      && !modalOverlayVisible && !fullScreen && !returningToRoot
+      && !modalOverlayVisible && !fullScreen && (slidingOut || !returningToRoot)
     guard shows, bounds.width > 1, bounds.height > 1 else {
       let wasVisible = searchBarVisible
+      let wasSlidingOut = searchBarSlidingOut
       searchBarVisible = false
+      searchBarSlidingOut = false
       searchBarPendingFocus = false
       searchBarPendingResign = false
       searchBarHost.isUserInteractionEnabled = false
+      searchBarClipView.clipsToBounds = false
+      searchBarClipView.layer.mask = nil
+      let animateHide = animated && wasVisible && !wasSlidingOut
       searchBarHost.update(
         visible: false,
         editable: searchBarEditable,
@@ -3211,12 +3281,18 @@ final class NativePageNavigationController: UINavigationController {
         onAccentColor: onAccentColor,
         focusRequest: false,
         resignRequest: true,
-        animated: animated && wasVisible)
-      if !animated || !wasVisible {
-        searchBarHost.isHidden = true
+        animated: animateHide)
+      if !animateHide {
+        UIView.performWithoutAnimation {
+          searchBarHost.transform = .identity
+          searchBarHost.alpha = 1
+          searchBarHost.isHidden = true
+        }
       } else {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) { [weak self] in
           guard let self, !self.searchBarVisible else { return }
+          self.searchBarHost.transform = .identity
+          self.searchBarHost.alpha = 1
           self.searchBarHost.isHidden = true
         }
       }
@@ -3225,21 +3301,75 @@ final class NativePageNavigationController: UINavigationController {
 
     let layout = resolvedSearchBarLayout(in: bounds)
     let frame = layout.frame
-    let showsBack = layout.showsBack
+    // Keep the search bar's back button stable while it slides out with the
+    // popping page, even after canGoBack flips to false for the destination.
+    let showsBack = slidingOut ? searchBarHost.model.showsBack : layout.showsBack
 
-    let interactive = railTransition == nil && !modalOverlayVisible
-    let resignNow = searchBarPendingResign || (railTransition?.active == true)
+    let clipFrame: CGRect
+    var fadeTrailingEdge = false
+    if slidingOut && hasVerticalBar {
+      let side = DuoRailSide.resolve(in: view) ?? .right
+      let hostInsets = topViewController?.view.safeAreaInsets ?? .zero
+      let rail = max(72, side == .left ? max(view.safeAreaInsets.left, hostInsets.left)
+        : max(view.safeAreaInsets.right, hostInsets.right))
+      clipFrame = side == .right
+        ? CGRect(x: 0, y: 0, width: max(0, bounds.width - rail), height: bounds.height)
+        : CGRect(x: rail, y: 0, width: max(0, bounds.width - rail), height: bounds.height)
+      fadeTrailingEdge = side == .right && clipFrame.width > 32
+    } else if slidingOut && isInnerPortrait {
+      let geo = resolvedInnerPortraitGeometry()
+      let inStatusRow = frame.minY < geo.rowY + 6
+      let maxX = inStatusRow ? max(0, geo.statusLeft - 4) : bounds.width
+      clipFrame = CGRect(x: 0, y: 0, width: maxX, height: bounds.height)
+      fadeTrailingEdge = inStatusRow && clipFrame.width > 32
+    } else {
+      clipFrame = bounds
+    }
+    let localFrame = frame.offsetBy(dx: -clipFrame.minX, dy: -clipFrame.minY)
+    let slideOffset: CGFloat = slidingOut ? (railTransition?.slideOffset ?? 0) : 0
+    let targetTransform = slidingOut
+      ? CGAffineTransform(translationX: round(slideOffset * bounds.width), y: 0)
+      : .identity
+
+    let interactive = railTransition == nil && !modalOverlayVisible && !slidingOut
+    let resignNow = searchBarPendingResign || (railTransition?.active == true) || slidingOut
     // Preserve pending autoFocus until route transition finishes so entering
     // /search reliably focuses the native UITextField on arrival.
     let focusNow = interactive && !resignNow && searchBarPendingFocus
     if focusNow { searchBarPendingFocus = false }
     if searchBarPendingResign { searchBarPendingResign = false }
     searchBarVisible = true
+    searchBarSlidingOut = slidingOut
     if searchBarHost.isHidden { searchBarHost.isHidden = false }
-    if searchBarHost.frame != frame {
-      UIView.performWithoutAnimation {
-        searchBarHost.frame = frame
+    UIView.performWithoutAnimation {
+      if searchBarClipView.frame != clipFrame {
+        searchBarClipView.frame = clipFrame
       }
+      searchBarClipView.clipsToBounds = slidingOut
+      if fadeTrailingEdge {
+        let fadeWidth: CGFloat = 24
+        let fadeStart = max(0, (clipFrame.width - fadeWidth) / clipFrame.width)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        searchBarFadeMask.frame = searchBarClipView.bounds
+        searchBarFadeMask.locations = [0, NSNumber(value: Double(fadeStart)), 1]
+        CATransaction.commit()
+        if searchBarClipView.layer.mask !== searchBarFadeMask {
+          searchBarClipView.layer.mask = searchBarFadeMask
+        }
+      } else if searchBarClipView.layer.mask != nil {
+        searchBarClipView.layer.mask = nil
+      }
+      let targetBounds = CGRect(origin: .zero, size: localFrame.size)
+      let targetCenter = CGPoint(x: localFrame.midX, y: localFrame.midY)
+      if searchBarHost.bounds != targetBounds {
+        searchBarHost.bounds = targetBounds
+      }
+      if searchBarHost.center != targetCenter {
+        searchBarHost.center = targetCenter
+      }
+      searchBarHost.transform = targetTransform
+      searchBarHost.alpha = 1
     }
     searchBarHost.isUserInteractionEnabled = interactive
     searchBarHost.update(
@@ -3254,8 +3384,12 @@ final class NativePageNavigationController: UINavigationController {
       onAccentColor: onAccentColor,
       focusRequest: focusNow,
       resignRequest: resignNow,
-      animated: animated)
-    view.bringSubviewToFront(searchBarHost)
+      animated: animated && !slidingOut)
+    if slidingOut && hasVerticalBar {
+      view.insertSubview(searchBarClipView, belowSubview: outerVideoButtons)
+    } else {
+      view.bringSubviewToFront(searchBarClipView)
+    }
     onSearchBarBottomChange?(frame.maxY)
   }
 
@@ -4232,6 +4366,13 @@ final class NativePageNavigationController: UINavigationController {
     if !state.active {
       transitionDockY = nil
       transitionPlacementY = nil
+      // If a sliding-out search bar just completed its exit offscreen, clear
+      // it immediately so it cannot snap back to tx=0 before Dart's follow-up
+      // setSearchBar(visible: false) message arrives.
+      if searchBarSlidingOut && state.returning && state.slideOffset > 0.5 {
+        searchBarRequested = false
+        searchBarOwner = 0
+      }
     }
     updateBars()
   }

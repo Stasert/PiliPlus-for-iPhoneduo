@@ -492,6 +492,31 @@ abstract final class IOSNativeTabBar {
   static final Map<int, _NativeSearchBarEntry> _searchBarsByOwner = {};
   static int? _lastSentSearchOwner;
   static bool _lastSentSearchVisible = false;
+  static bool _searchSlideOutActive = false;
+  static bool _searchHideScheduled = false;
+
+  @visibleForTesting
+  static bool get isSearchSlideOutActive => _searchSlideOutActive;
+
+  @visibleForTesting
+  static bool hasSearchBarForRoute(Route<dynamic>? route) {
+    if (route == null) return false;
+    for (final entry in _searchBarsByOwner.values) {
+      if (identical(entry.route, route)) return true;
+    }
+    return false;
+  }
+
+  static bool shouldSlideOutSearchBar({
+    required bool active,
+    required bool returning,
+    required Route<dynamic>? exitingRoute,
+    required Route<dynamic>? destinationRoute,
+  }) =>
+      active &&
+      returning &&
+      hasSearchBarForRoute(exitingRoute) &&
+      !hasSearchBarForRoute(destinationRoute);
 
   static int registerSearchBar({
     required Route<dynamic> route,
@@ -562,15 +587,39 @@ abstract final class IOSNativeTabBar {
     return null;
   }
 
+  static void _scheduleDeferredSearchBarHide() {
+    if (_searchHideScheduled) return;
+    _searchHideScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _searchHideScheduled = false;
+      _syncSearchBar(immediateHide: true);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   static void _syncSearchBar({
     bool focusRequest = false,
     bool resignRequest = false,
+    bool immediateHide = false,
   }) {
     if (!isAvailable) return;
     final entry = _currentSearchBarEntry();
     final visible = entry != null && usesDuoGlassChrome;
     if (!visible) {
       if (!_lastSentSearchVisible && !resignRequest) return;
+      // While the exiting search page is sliding offscreen to a non-search
+      // route, keep the native search bar mounted so UIKit translates it 1:1
+      // with the page and hides it cleanly once the transition settles.
+      if (_searchSlideOutActive && !immediateHide) {
+        return;
+      }
+      // Coalesce hiding across one frame so pushing Search -> SearchResult
+      // does not emit a transient visible=false before SearchResult registers
+      // its own search bar in didChangeDependencies on the same frame.
+      if (!immediateHide && _lastSentSearchVisible) {
+        _scheduleDeferredSearchBarHide();
+        return;
+      }
       _lastSentSearchVisible = false;
       _lastSentSearchOwner = null;
       _invokeNavigation('setSearchBar', {
@@ -580,6 +629,7 @@ abstract final class IOSNativeTabBar {
       });
       return;
     }
+    _searchHideScheduled = false;
     _lastSentSearchVisible = true;
     _lastSentSearchOwner = entry.owner;
     _invokeNavigation('setSearchBar', {
@@ -641,12 +691,26 @@ abstract final class IOSNativeTabBar {
   static bool _preparingPageSurface = false;
   static void setRailTransition(Map<String, Object> state) {
     if (!Platform.isIOS) return;
+    final active = state['active'] == true;
+    final returning = state['returning'] == true;
+    final searchSlideOut = shouldSlideOutSearchBar(
+      active: active,
+      returning: returning,
+      exitingRoute: navigationObserver.railRoute,
+      destinationRoute: navigationObserver.railDestination,
+    );
+    final wasSlideOut = _searchSlideOutActive;
+    _searchSlideOutActive = searchSlideOut;
+    final enriched = {
+      ...state,
+      'searchSlideOut': searchSlideOut,
+    };
     if (_preparingPageSurface) {
-      _pendingRailTransition = state;
-    } else if (state['active'] == true && !pageSurfaceRaised.value) {
+      _pendingRailTransition = enriched;
+    } else if (active && !pageSurfaceRaised.value) {
       pageSurfaceRaised.value = true;
       _preparingPageSurface = true;
-      _pendingRailTransition = state;
+      _pendingRailTransition = enriched;
       // Paint the transparent root rail first; coalesce progress while UIKit
       // is waiting so an older first frame cannot rewind an edge swipe.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -657,7 +721,10 @@ abstract final class IOSNativeTabBar {
       });
       WidgetsBinding.instance.ensureVisualUpdate();
     } else {
-      _sendRailTransition(state);
+      _sendRailTransition(enriched);
+    }
+    if (wasSlideOut && !searchSlideOut) {
+      _syncSearchBar(immediateHide: true);
     }
   }
 
