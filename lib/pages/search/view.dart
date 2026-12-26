@@ -17,7 +17,6 @@ import 'package:PiliPlus/utils/em.dart' show Em;
 import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
-import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,6 +42,7 @@ class _SearchPageState extends State<SearchPage> {
     IOSNativeTabBar.innerPortrait,
     IOSNativeTabBar.nativeSearchBarBottom,
     IOSNativeTabBar.nativeTopChromeBottom,
+    IOSNativeTabBar.nativeTopTabBarTop,
   ]);
 
   @override
@@ -166,14 +166,15 @@ class _SearchPageState extends State<SearchPage> {
               )
             : null;
 
-        final scale = Pref.uiScale;
         final topClearance = useNativeGlassSearch
-            ? (IOSNativeTabBar.nativeSearchBarBottom.value ??
-                      IOSNativeTabBar.nativeTopChromeBottom.value ??
-                      (MediaQuery.paddingOf(context).top * scale + 44)) /
-                  scale +
-              12
+            ? IOSNativeTabBar.nativeSearchBarClearance(
+                context,
+                extraSpacing: 12,
+              )
             : 0.0;
+        final history = _buildHistory(
+          useNativeGlassSearch: useNativeGlassSearch,
+        );
 
         return SimpleScaffold(
           appBar: useNativeGlassSearch ? null : _buildAppBar,
@@ -186,17 +187,17 @@ class _SearchPageState extends State<SearchPage> {
                   if (_searchController.searchSuggestion) _buildSearchSuggest(),
                   if (isPortrait) ...[
                     ?trending,
-                    _buildHistory,
+                    history,
                     ?rcmd,
                   ] else if (trending != null || rcmd != null)
                     SliverCrossAxisGroup(
                       slivers: [
                         SliverMainAxisGroup(slivers: [?trending, ?rcmd]),
-                        _buildHistory,
+                        history,
                       ],
                     )
                   else
-                    _buildHistory,
+                    history,
                   const ViewSliverSafeArea.bottom(),
                 ],
               ),
@@ -407,7 +408,7 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   late final mainAxisExtent = 16 + MediaQuery.textScalerOf(context).scale(14);
-  Widget get _buildHistory {
+  Widget _buildHistory({bool useNativeGlassSearch = false}) {
     return Obx(() {
       final list = _searchController.historyList;
       if (list.isEmpty) {
@@ -418,7 +419,9 @@ class _SearchPageState extends State<SearchPage> {
         padding: .fromLTRB(
           10,
           !isPortrait
-              ? 25
+              ? useNativeGlassSearch
+                    ? 8
+                    : 25
               : _searchController.enableTrending
               ? 0
               : 6,
@@ -559,6 +562,30 @@ class _SearchPageState extends State<SearchPage> {
         onReload: isTrending
             ? _searchController.queryTrendingList
             : _searchController.queryRecommendList,
+      ),
+      Loading() when isTrending => SliverToBoxAdapter(
+        child: IgnorePointer(
+          child: Opacity(
+            opacity: 0,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (int i = 0; i < 5; i++) ...[
+                  if (i > 0) const SizedBox(height: 0.4),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(6, 5, 0, 5),
+                    child: Text(
+                      ' ',
+                      maxLines: 1,
+                      style: TextStyle(fontSize: 14),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
       _ => const SliverToBoxAdapter(),
     };

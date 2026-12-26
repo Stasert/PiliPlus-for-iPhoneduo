@@ -52,11 +52,15 @@ abstract class DebounceStreamState<T extends StatefulWidget, S> extends State<T>
 }
 
 class BaseSearchController extends GetxController {
+  static LoadingState<SearchTrendingData>? _cachedTrending;
+  static LoadingState<SearchRcmdData>? _cachedRecommend;
+
   final historyList = List<String>.from(
     GStorage.historyWord.get('cacheList') ?? const <String>[],
   ).obs;
 
   late final Rx<LoadingState<SearchTrendingData>> trendingState;
+  late final Rx<LoadingState<SearchRcmdData>> recommendData;
 
   final recordSearchHistory = Pref.recordSearchHistory.obs;
   final searchSuggestion = Pref.searchSuggestion;
@@ -68,14 +72,36 @@ class BaseSearchController extends GetxController {
     super.onInit();
 
     if (enableTrending) {
-      trendingState = LoadingState<SearchTrendingData>.loading().obs;
-      queryTrendingList();
+      final cached = _cachedTrending;
+      trendingState =
+          (cached ?? LoadingState<SearchTrendingData>.loading()).obs;
+      queryTrendingList(silent: cached is Success);
+    }
+    if (enableSearchRcmd) {
+      final cached = _cachedRecommend;
+      recommendData = (cached ?? LoadingState<SearchRcmdData>.loading()).obs;
     }
   }
 
   // 获取热搜关键词
-  Future<void> queryTrendingList() async {
-    trendingState.value = await SearchHttp.searchTrending(limit: 10);
+  Future<void> queryTrendingList({bool silent = false}) async {
+    final res = await SearchHttp.searchTrending(limit: 10);
+    if (res is Success) {
+      _cachedTrending = res;
+    }
+    if (!silent || res is Success || trendingState.value is! Success) {
+      trendingState.value = res;
+    }
+  }
+
+  Future<void> queryRecommendList({bool silent = false}) async {
+    final res = await SearchHttp.searchRecommend();
+    if (res is Success) {
+      _cachedRecommend = res;
+    }
+    if (!silent || res is Success || recommendData.value is! Success) {
+      recommendData.value = res;
+    }
   }
 }
 
@@ -112,7 +138,7 @@ class SSearchController extends GetxController
 
   // rcmd
   bool get enableSearchRcmd => _baseCtr.enableSearchRcmd;
-  late final Rx<LoadingState<SearchRcmdData>> recommendData;
+  Rx<LoadingState<SearchRcmdData>> get recommendData => _baseCtr.recommendData;
 
   Future<void> Function() get queryTrendingList => _baseCtr.queryTrendingList;
 
@@ -133,8 +159,7 @@ class SSearchController extends GetxController
     }
 
     if (enableSearchRcmd) {
-      recommendData = LoadingState<SearchRcmdData>.loading().obs;
-      queryRecommendList();
+      queryRecommendList(silent: recommendData.value is Success);
     }
   }
 
@@ -203,9 +228,8 @@ class SSearchController extends GetxController
     });
   }
 
-  Future<void> queryRecommendList() async {
-    recommendData.value = await SearchHttp.searchRecommend();
-  }
+  Future<void> queryRecommendList({bool silent = false}) =>
+      _baseCtr.queryRecommendList(silent: silent);
 
   void onClickKeyword(String keyword, {bool clearSuggest = true}) {
     controller.text = keyword;

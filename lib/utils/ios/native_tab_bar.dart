@@ -947,6 +947,31 @@ abstract final class IOSNativeTabBar {
     return (chromeBottom + 12) / Pref.uiScale;
   }
 
+  /// Logical top clearance below the floating native Liquid Glass search bar
+  /// on Search and SearchResult pages across outer, inner-landscape, and
+  /// inner-portrait postures.
+  static double nativeSearchBarClearance(
+    BuildContext context, {
+    double extraSpacing = 12,
+  }) {
+    final scale = Pref.uiScale;
+    final reportedBottom = nativeSearchBarBottom.value;
+    if (reportedBottom != null) {
+      return reportedBottom / scale + extraSpacing;
+    }
+    final scope = RailViewportScope.of(context);
+    if (scope?.innerPortrait ?? innerPortrait.value) {
+      final chromeBottom =
+          scope?.topChromeBottom ?? nativeTopChromeBottom.value ?? 64.0;
+      return chromeBottom / scale + extraSpacing;
+    }
+    final topY =
+        scope?.topTabBarTop ??
+        nativeTopTabBarTop.value ??
+        (MediaQuery.sizeOf(context).shortestSide < 600 ? 28.0 : 12.0);
+    return (topY + 44.0) / scale + extraSpacing;
+  }
+
   /// Logical top offset of the status-bar row in inner portrait.
   static double innerPortraitRowTop(BuildContext context) {
     final scope = RailViewportScope.of(context);

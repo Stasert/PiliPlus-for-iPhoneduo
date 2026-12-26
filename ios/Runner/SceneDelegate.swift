@@ -703,6 +703,15 @@ final class NativeTabBarController: UITabBarController, UITabBarControllerDelega
       verticalBarDidChange(forceStatusUpdate: true)
       result(nil)
     case "getNavigationCapabilities":
+      if let bottom = reportedSearchBarBottom {
+        channel?.invokeMethod("searchBarBottom", arguments: Double(bottom))
+      }
+      if let bottom = reportedTopChromeBottom {
+        channel?.invokeMethod("topChromeBottom", arguments: Double(bottom))
+      }
+      if let top = reportedTopTabBarTop {
+        channel?.invokeMethod("topTabBarTop", arguments: Double(top))
+      }
       result([
         "verticalRail": hasVerticalBar,
         "innerPortrait": isInnerPortrait,
@@ -3144,16 +3153,46 @@ final class NativePageNavigationController: UINavigationController {
     }
   }
 
+  private func resolvedSearchBarLayout(in bounds: CGRect) -> (frame: CGRect, showsBack: Bool) {
+    if isInnerPortrait {
+      let geo = resolvedInnerPortraitGeometry()
+      var rowY = geo.rowY
+      var rightLimit = geo.statusLeft - 10
+      let rawBand = CGRect(x: 14, y: rowY, width: max(120, rightLimit - 14), height: 44)
+      let dodged = geo.avoidIslands(rect: rawBand, minX: 14, maxX: rightLimit)
+      if dodged.minY > rowY + 4 {
+        rowY = dodged.minY
+        rightLimit = bounds.width - 14
+      }
+      return (CGRect(x: 14, y: rowY, width: max(120, rightLimit - 14), height: 44), canGoBack)
+    } else {
+      let side = DuoRailSide.resolve(in: view) ?? .right
+      let hostInsets = topViewController?.view.safeAreaInsets ?? .zero
+      let rail = max(72, side == .left ? max(view.safeAreaInsets.left, hostInsets.left)
+        : max(view.safeAreaInsets.right, hostInsets.right))
+      let leftEdge: CGFloat = side == .left ? rail : 12
+      let rightEdge: CGFloat = bounds.width - (side == .right ? rail : 12)
+      let topY = resolvedTopTabBarY()
+      return (CGRect(x: leftEdge, y: topY, width: max(120, rightEdge - leftEdge), height: 44), false)
+    }
+  }
+
   private func updateSearchBar(animated: Bool) {
     guard isViewLoaded else { return }
     let fullScreen = playerFullScreen || (videoChrome?["fullScreen"] as? Bool ?? false)
     let supportsChrome = hasVerticalBar || isInnerPortrait
+    let bounds = view.bounds
+    // Always publish the exact search bar bottom for the current posture/orientation
+    // even while hidden, so entering /search or /searchResult starts with exact
+    // topClearance on Frame 1 with zero vertical layout jump.
+    if supportsChrome && bounds.width > 1 && bounds.height > 1 {
+      onSearchBarBottomChange?(resolvedSearchBarLayout(in: bounds).frame.maxY)
+    }
     // Exempt the native search bar from keyboardVisible blocking so typing
     // keeps the glass search field interactive, while still respecting modal
     // dialogs, fullscreen, and route pop transitions.
     let shows = searchBarRequested && searchBarOwner != 0 && supportsChrome
       && !modalOverlayVisible && !fullScreen && !returningToRoot
-    let bounds = view.bounds
     guard shows, bounds.width > 1, bounds.height > 1 else {
       let wasVisible = searchBarVisible
       searchBarVisible = false
@@ -3184,31 +3223,9 @@ final class NativePageNavigationController: UINavigationController {
       return
     }
 
-    let frame: CGRect
-    let showsBack: Bool
-    if isInnerPortrait {
-      let geo = resolvedInnerPortraitGeometry()
-      var rowY = geo.rowY
-      var rightLimit = geo.statusLeft - 10
-      let rawBand = CGRect(x: 14, y: rowY, width: max(120, rightLimit - 14), height: 44)
-      let dodged = geo.avoidIslands(rect: rawBand, minX: 14, maxX: rightLimit)
-      if dodged.minY > rowY + 4 {
-        rowY = dodged.minY
-        rightLimit = bounds.width - 14
-      }
-      frame = CGRect(x: 14, y: rowY, width: max(120, rightLimit - 14), height: 44)
-      showsBack = canGoBack
-    } else {
-      let side = DuoRailSide.resolve(in: view) ?? .right
-      let hostInsets = topViewController?.view.safeAreaInsets ?? .zero
-      let rail = max(72, side == .left ? max(view.safeAreaInsets.left, hostInsets.left)
-        : max(view.safeAreaInsets.right, hostInsets.right))
-      let leftEdge: CGFloat = side == .left ? rail : 12
-      let rightEdge: CGFloat = bounds.width - (side == .right ? rail : 12)
-      let topY = resolvedTopTabBarY()
-      frame = CGRect(x: leftEdge, y: topY, width: max(120, rightEdge - leftEdge), height: 44)
-      showsBack = false
-    }
+    let layout = resolvedSearchBarLayout(in: bounds)
+    let frame = layout.frame
+    let showsBack = layout.showsBack
 
     let interactive = railTransition == nil && !modalOverlayVisible
     let resignNow = searchBarPendingResign || (railTransition?.active == true)

@@ -11,7 +11,6 @@ import 'package:PiliPlus/pages/search_panel/user/view.dart';
 import 'package:PiliPlus/pages/search_panel/video/view.dart';
 import 'package:PiliPlus/pages/search_result/controller.dart';
 import 'package:PiliPlus/utils/ios/native_tab_bar.dart';
-import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -37,6 +36,7 @@ class _SearchResultPageState extends State<SearchResultPage>
     IOSNativeTabBar.innerPortrait,
     IOSNativeTabBar.nativeSearchBarBottom,
     IOSNativeTabBar.nativeTopChromeBottom,
+    IOSNativeTabBar.nativeTopTabBarTop,
   ]);
 
   @override
@@ -116,13 +116,11 @@ class _SearchResultPageState extends State<SearchResultPage>
       listenable: _nativeChromeListenable,
       builder: (context, _) {
         final useNativeGlassSearch = IOSNativeTabBar.usesDuoGlassChrome;
-        final scale = Pref.uiScale;
         final topClearance = useNativeGlassSearch
-            ? (IOSNativeTabBar.nativeSearchBarBottom.value ??
-                      IOSNativeTabBar.nativeTopChromeBottom.value ??
-                      (MediaQuery.paddingOf(context).top * scale + 44)) /
-                  scale +
-              8
+            ? IOSNativeTabBar.nativeSearchBarClearance(
+                context,
+                extraSpacing: 8,
+              )
             : 0.0;
 
         return SimpleScaffold(
