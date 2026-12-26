@@ -2854,7 +2854,6 @@ final class NativePageNavigationController: UINavigationController {
   private let innerMineTrailingHost = DuoGlassHost(frame: CGRect(x: 0, y: 0, width: 220, height: 44))
   private let innerSearchHost = DuoGlassSearchHost(frame: CGRect(x: 0, y: 0, width: 220, height: 44))
   private let searchBarClipView = DuoPassThroughContainerView(frame: .zero)
-  private let searchBarFadeMask = CAGradientLayer()
   private let searchBarHost = DuoGlassSearchBarHost(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
   private var searchBarOwner = 0
   private var searchBarRequested = false
@@ -2979,9 +2978,6 @@ final class NativePageNavigationController: UINavigationController {
     }
     searchBarClipView.backgroundColor = .clear
     searchBarClipView.clipsToBounds = false
-    searchBarFadeMask.startPoint = CGPoint(x: 0, y: 0.5)
-    searchBarFadeMask.endPoint = CGPoint(x: 1, y: 0.5)
-    searchBarFadeMask.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
     view.addSubview(searchBarClipView)
     searchBarClipView.addSubview(searchBarHost)
     searchBarHost.install()
@@ -3267,7 +3263,6 @@ final class NativePageNavigationController: UINavigationController {
       searchBarPendingResign = false
       searchBarHost.isUserInteractionEnabled = false
       searchBarClipView.clipsToBounds = false
-      searchBarClipView.layer.mask = nil
       let animateHide = animated && wasVisible && !wasSlidingOut
       searchBarHost.update(
         visible: false,
@@ -3305,27 +3300,8 @@ final class NativePageNavigationController: UINavigationController {
     // popping page, even after canGoBack flips to false for the destination.
     let showsBack = slidingOut ? searchBarHost.model.showsBack : layout.showsBack
 
-    let clipFrame: CGRect
-    var fadeTrailingEdge = false
-    if slidingOut && hasVerticalBar {
-      let side = DuoRailSide.resolve(in: view) ?? .right
-      let hostInsets = topViewController?.view.safeAreaInsets ?? .zero
-      let rail = max(72, side == .left ? max(view.safeAreaInsets.left, hostInsets.left)
-        : max(view.safeAreaInsets.right, hostInsets.right))
-      clipFrame = side == .right
-        ? CGRect(x: 0, y: 0, width: max(0, bounds.width - rail), height: bounds.height)
-        : CGRect(x: rail, y: 0, width: max(0, bounds.width - rail), height: bounds.height)
-      fadeTrailingEdge = side == .right && clipFrame.width > 32
-    } else if slidingOut && isInnerPortrait {
-      let geo = resolvedInnerPortraitGeometry()
-      let inStatusRow = frame.minY < geo.rowY + 6
-      let maxX = inStatusRow ? max(0, geo.statusLeft - 4) : bounds.width
-      clipFrame = CGRect(x: 0, y: 0, width: maxX, height: bounds.height)
-      fadeTrailingEdge = inStatusRow && clipFrame.width > 32
-    } else {
-      clipFrame = bounds
-    }
-    let localFrame = frame.offsetBy(dx: -clipFrame.minX, dy: -clipFrame.minY)
+    let clipFrame = bounds
+    let localFrame = frame
     let slideOffset: CGFloat = slidingOut ? (railTransition?.slideOffset ?? 0) : 0
     let targetTransform = slidingOut
       ? CGAffineTransform(translationX: round(slideOffset * bounds.width), y: 0)
@@ -3345,21 +3321,7 @@ final class NativePageNavigationController: UINavigationController {
       if searchBarClipView.frame != clipFrame {
         searchBarClipView.frame = clipFrame
       }
-      searchBarClipView.clipsToBounds = slidingOut
-      if fadeTrailingEdge {
-        let fadeWidth: CGFloat = 24
-        let fadeStart = max(0, (clipFrame.width - fadeWidth) / clipFrame.width)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        searchBarFadeMask.frame = searchBarClipView.bounds
-        searchBarFadeMask.locations = [0, NSNumber(value: Double(fadeStart)), 1]
-        CATransaction.commit()
-        if searchBarClipView.layer.mask !== searchBarFadeMask {
-          searchBarClipView.layer.mask = searchBarFadeMask
-        }
-      } else if searchBarClipView.layer.mask != nil {
-        searchBarClipView.layer.mask = nil
-      }
+      searchBarClipView.clipsToBounds = false
       let targetBounds = CGRect(origin: .zero, size: localFrame.size)
       let targetCenter = CGPoint(x: localFrame.midX, y: localFrame.midY)
       if searchBarHost.bounds != targetBounds {
