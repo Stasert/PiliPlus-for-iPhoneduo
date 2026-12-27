@@ -105,11 +105,14 @@ void main() {
             controller: scroll,
             slivers: [
               VideoHeader(
+                ratio: 9 / 16,
                 isVertical: true,
                 isFullScreen: false,
                 padding: EdgeInsets.zero,
                 maxHeightLimit: 400,
                 callback: (_, _, _) {},
+                controller: scroll,
+                isPlaying: () => false,
                 onCollapsedChanged: (value) {
                   transitions.add(value);
                   collapsed = value;

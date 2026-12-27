@@ -51,7 +51,10 @@ class LocalIntroController extends CommonIntroController {
     super.onInit();
     videoDetail.value.title = videoDetailCtr.args['title'];
     final controller = Get.find<DownloadController>();
-    list = RxList<BiliDownloadEntryInfo>(controller.episodes);
+    // 只缓存了音频的没有画面，在缓存列表里点开是听音频，这里不放进来
+    list = RxList<BiliDownloadEntryInfo>(
+      controller.episodes.where((e) => !e.audioOnly).toList(),
+    );
     final currCid = videoDetailCtr.cid.value;
     final index = list.indexWhere((e) => e.cid == currCid);
     this.index.value = index;
@@ -128,7 +131,6 @@ class LocalIntroController extends CommonIntroController {
       itemCount: list.length,
     );
     try {
-      final state = videoDetailCtr.scrollKey.currentState;
       final introScrollCtr = videoDetailCtr.introScrollCtr;
       if (introScrollCtr != null && introScrollCtr.hasClients) {
         final position = introScrollCtr.positions.last;
@@ -138,17 +140,20 @@ class LocalIntroController extends CommonIntroController {
           viewportDimension: position.viewportDimension,
         );
         position.jumpTo(adjustOffset);
-      } else if (state != null && state.mounted) {
-        final position =
-            (state.innerController as ExtendedNestedScrollController)
-                .nestedPositions
-                .first;
-        final adjustOffset = adjustScrollOffset(
-          offset: offset,
-          remain: remain,
-          viewportDimension: position.viewportDimension,
-        );
-        position.localJumpTo(adjustOffset);
+      } else {
+        final state = videoDetailCtr.nestedKey.currentState;
+        if (state != null && state.mounted) {
+          final position =
+              (state.innerController as ExtendedNestedScrollController)
+                  .nestedPositions
+                  .first;
+          final adjustOffset = adjustScrollOffset(
+            offset: offset,
+            remain: remain,
+            viewportDimension: position.viewportDimension,
+          );
+          position.localJumpTo(adjustOffset);
+        }
       }
     } catch (_) {
       if (kDebugMode) rethrow;

@@ -50,6 +50,8 @@ void main() {
     Key? playerKey,
     Key? boundary,
   }) async {
+    final effectiveScroll = scroll ?? ScrollController();
+    if (scroll == null) addTearDown(effectiveScroll.dispose);
     tester.view.physicalSize = nativeSize / scale * 2;
     tester.view.devicePixelRatio = 2;
     await tester.pumpWidget(
@@ -87,14 +89,17 @@ void main() {
                           brightness: Brightness.dark,
                         ),
                         body: CustomScrollView(
-                          controller: scroll,
+                          controller: effectiveScroll,
                           slivers: [
                             VideoHeader(
+                              ratio: 16 / 9,
                               isVertical: false,
                               isFullScreen: false,
                               padding: MediaQuery.viewPaddingOf(context),
                               maxHeightLimit: height,
                               callback: (_, _, _) {},
+                              controller: effectiveScroll,
+                              isPlaying: () => false,
                               child: Stack(
                                 children: [
                                   SizedBox(

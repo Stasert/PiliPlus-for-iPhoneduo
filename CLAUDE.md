@@ -28,8 +28,11 @@
 2. 多个改动同时进行时，每个都在自己的 git worktree 里做，不要在同一个文件夹里切换分支。worktree 一律放在项目里的 `.claude/worktrees/<名字>`，编译和测试日志一律写到项目里的 `logs/`。这两个位置都已被 git 忽略。不要放到项目文件夹外面（例如 `../PiliPlus-Duo-xxx` 或 `../xxx.log`），以免堆在上一级目录里。
 3. 改完后跑 `flutter analyze` 和相关测试。涉及界面的改动，在 iPhone Duo 模拟器上检查合上、展开和旋转；并行时每个任务新建自己的模拟器，不要共用。
 4. 在本仓库开 PR 合并到 `release`，说明改了什么、为什么改、怎么测的。用户能感受到的功能和修复，在同一个 PR 里更新 [`FEATURES.md`](FEATURES.md)：新增一条或把对应的条目打勾，并附上 PR 链接。
-5. 用 merge commit 合并，不用 squash。合并后删除分支（本地和 GitHub 上都删）；改动记录保留在 PR 页面，需要时可以从 PR 页面恢复分支。还要用的分支先保留，例如准备提给上游的分支。
-6. 合并后不用自己打包：`release` 上的 Check 通过后，`iOS Release` 工作流会和最新的 Release 比较，改到了 App 本身（`lib/`、`ios/`、`assets/`、`pubspec.*`，同步上游也算）就自动编译、打标签、发布新的 Release，并通知 AltStore 源更新；只改文档、CI 的不发。这样 AltStore 源和 App 的「检查更新」都能收到新版本。合并后到 Actions 页面看一下它有没有成功（大约 10 分钟）；失败时修好后重跑，或按下面「发布安装包」手动补发。自动生成的说明只列出合并的 PR，需要时可以改写 Release 说明，AltStore 源会跟着更新。
+5. GitHub 上的「Analyze and test」检查通过后，用 merge commit 合并，不用 squash。合并后删除分支（本地和 GitHub 上都删）；改动记录保留在 PR 页面，需要时可以从 PR 页面恢复分支。还要用的分支先保留，例如准备提给上游的分支。
+   - 检查没通过就合不了：仓库设置里的规则「release：检查通过才能合并」会拦下，管理员也不能绕过；没通过检查的提交也不能直接推送到 `release`。停用或放宽这条规则前要先经过作者同意。
+   - 先看到检查结果是通过，再单独执行合并，不要把等检查和合并写在同一条命令里。
+   - 改了 `.github/workflows/check.yml` 里这个检查的名字，规则也要一起改，否则所有 PR 都合不了。
+6. 合并后不用自己打包：`release` 上的 Check 通过后，`iOS Release` 工作流会和最新的 Release 比较，改到了 App 本身（`lib/`、`ios/`、`assets/`、`pubspec.*`，同步上游也算）就自动编译、打标签、发布新的 Release，并通知 AltStore 源更新；只改文档、CI 的不发。这样 AltStore 源和 App 的「检查更新」都能收到新版本。合并后到 Actions 页面看一下它有没有成功（大约 10 分钟）；失败时修好后重跑，或按下面「发布安装包」手动补发。分不到机器的不用管，12 小时后会自动重跑一次，急着发才手动补发。自动生成的说明只列出合并的 PR，需要时可以改写 Release 说明，AltStore 源会跟着更新。
 
 ## 提交
 
@@ -65,7 +68,8 @@
 平时由 `iOS Release` 工作流（`.github/workflows/ios_release.yml`）在合并后自动发布，见「每个改动的流程」第 6 步。它和下面的手动步骤做的事一样，判断和说明由 `.github/ios-release/release.py` 生成。
 
 - 手动运行 `gh workflow run ios_release.yml --repo ShionjiArt/PiliPlus` 默认是试运行：即使 App 没有改动也编译，安装包和说明留在运行页面（保留 7 天），不打标签、不发布。加 `-f dry_run=false` 才会在 App 有改动时真的发布。
-- 工作流用 GitHub 的 `xcode-27` 镜像，选和作者本机相同的 Xcode 27.2。这个镜像目前是公开预览，转为正式版或升级 Xcode 时要跟着改。
+- 工作流用 GitHub 的 `xcode-27` 镜像（2026-10-15 已转为正式版），选其中的 Xcode 27.2，升级 Xcode 时要跟着改。
+- 北京时间晚上到清晨，GitHub 的苹果机器经常不够用，排队 15 分钟还没分到就会取消任务。这时 `iOS Release Retry` 工作流（`.github/workflows/ios_release_retry.yml`）会等 12 小时再重跑一次，只重跑一次，编译出错不重跑；期间手动发过就不会重复发。等待时间在仓库设置的环境 `ios-release-retry` 里改。不急的合并尽量放在工作日上午或周末。
 
 自动发布失败或需要手动发布时，按下面的步骤做：
 

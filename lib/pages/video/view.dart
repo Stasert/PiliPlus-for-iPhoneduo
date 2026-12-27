@@ -307,13 +307,12 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
     _updateVerticalBar();
     _overlayContext?.refresh();
 
-    final state = videoDetailController.scrollKey.currentState;
-    if (state != null && state.mounted) {
-      final position = (state.outerController as ExtendedNestedScrollController)
-          .nestedPositions
-          .single;
-      if (status.isPlaying && position.pixels != 0) {
-        position.localJumpTo(0);
+    final positions = videoDetailController.nestedScrollController.positions;
+    if (positions.isNotEmpty) {
+      final position = positions.single as NestedScrollPosition;
+      if (status.isPlaying &&
+          videoDetailController.isPlayerOverlapped(position.pixels)) {
+        position.localJumpTo(0.0);
       }
       position.applyContentDimensions(
         position.minScrollExtent,
@@ -755,21 +754,19 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
       ? math.max(kToolbarHeight, IOSNativeTabBar.nativeTopChromeClearance(context))
       : kToolbarHeight;
 
+  bool _isPlaying() => plPlayerController?.playerStatus.isPlaying ?? false;
+
   double _pinnedHeaderSliverHeightBuilder(double viewportDimension) {
     if (!isShowing) return videoDetailController.lastPinnedHeight;
-    if (videoDetailController.tmpVideoHeight case final height?) {
-      videoDetailController.tmpVideoHeight = null;
-      return videoDetailController.lastPinnedHeight = height;
-    }
     final isFullScreen = this.isFullScreen;
     return videoDetailController.lastPinnedHeight = isFullScreen || !isPortrait
         ? viewportDimension
-        : (plPlayerController?.playerStatus.isPlaying ?? false)
+        : _isPlaying()
         ? videoDetailController.minVideoHeight
         : _collapsedHeaderHeight;
   }
 
-  List<Widget> _headerSliverBuilder(bool isPipMode) {
+  List<Widget> _headerSliverBuilder(bool isPipMode, bool isFullScreen) {
     double? maxHeightLimit;
     if (_usesOuterPortraitLayout && IOSNativeTabBar.rightRailDevice.value) {
       final size = MediaQuery.sizeOf(context);
@@ -783,12 +780,17 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
     return [
       VideoHeader(
         padding: padding,
-        isVertical: videoDetailController.isVertical.value,
+        ratio: videoDetailController.ratio,
+        isVertical:
+            videoDetailController.isVertical.value ||
+            videoDetailController.verticalLayout,
         isFullScreen: isFullScreen || !isPortrait || isPipMode,
         callback: videoDetailController.onSetVideoConstraints,
         minExtent: _collapsedHeaderHeight,
         maxHeightLimit: maxHeightLimit,
         onCollapsedChanged: _onNativeVideoCollapsed,
+        controller: videoDetailController.nestedScrollController,
+        isPlaying: _isPlaying,
         child: videoPlayer(),
       ),
     ];
@@ -803,11 +805,12 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
       body: ExtendedNestedScrollView(
         onlyOneScrollInBody: true,
         physics: platformClampingPhysics,
-        key: videoDetailController.scrollKey,
-        controller: videoDetailController.scrollCtr,
+        key: videoDetailController.nestedKey,
+        controller: videoDetailController.nestedScrollController,
         scrollBehavior: const NoOverscrollIndicator(),
         pinnedHeaderSliverHeightBuilder: _pinnedHeaderSliverHeightBuilder,
-        headerSliverBuilder: (_, _) => _headerSliverBuilder(isPipMode),
+        headerSliverBuilder: (_, _) =>
+            _headerSliverBuilder(isPipMode, isFullScreen),
         // Only the video header can extend behind the persistent rail.
         body: VideoDetailBodyInsets(
           extendRight: false,
@@ -1483,7 +1486,9 @@ class _VideoDetailPageVState extends State<_VideoDetailPageContent>
                           cid: videoDetailController.cid.value,
                           playerController: plPlayerController!,
                           isFullScreen: plPlayerController!.isFullScreen.value,
-                          isFileSource: videoDetailController.isFileSource,
+                          fileDir: videoDetailController.isFileSource
+                              ? videoDetailController.entry.entryDirPath
+                              : null,
                         ),
                       ),
                     ),

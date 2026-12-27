@@ -46,11 +46,14 @@ void main() {
                     controller: scroll,
                     slivers: [
                       VideoHeader(
+                        ratio: 9 / 16,
                         isVertical: true,
                         isFullScreen: false,
                         padding: MediaQuery.viewPaddingOf(context),
                         maxHeightLimit: 400,
                         callback: (_, _, _) {},
+                        controller: scroll,
+                        isPlaying: () => false,
                         child: Stack(
                           children: [
                             const SizedBox(

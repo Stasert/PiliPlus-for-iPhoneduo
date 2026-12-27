@@ -20,7 +20,8 @@
 import 'dart:math' as math;
 
 import 'package:PiliPlus/common/style.dart';
-import 'package:flutter/foundation.dart' show clampDouble;
+import 'package:flutter/foundation.dart'
+    show ValueGetter, clampDouble, precisionErrorTolerance;
 import 'package:flutter/rendering.dart'
     show SliverGeometry, RenderSliverSingleBoxAdapter, SliverConstraints;
 import 'package:material_ui/material_ui.dart';
@@ -37,20 +38,26 @@ typedef VideoHeaderCallback = void Function(
 class VideoHeader extends SingleChildRenderObjectWidget {
   const VideoHeader({
     super.key,
+    required this.ratio,
     required this.isVertical,
     required this.isFullScreen,
     required this.padding,
     required this.callback,
+    required this.controller,
+    required this.isPlaying,
     this.minExtent = _kMinExtent,
     this.maxHeightLimit,
     this.onCollapsedChanged,
     required super.child,
   });
 
+  final double ratio;
   final bool isVertical;
   final bool isFullScreen;
   final EdgeInsets padding;
   final VideoHeaderCallback callback;
+  final ScrollController controller;
+  final ValueGetter<bool> isPlaying;
   final double minExtent;
   final double? maxHeightLimit;
   final ValueChanged<bool>? onCollapsedChanged;
@@ -58,10 +65,13 @@ class VideoHeader extends SingleChildRenderObjectWidget {
   @override
   RenderObject createRenderObject(BuildContext context) {
     return _RenderVideoHeader(
+      ratio: ratio,
       isVertical: isVertical,
       isFullScreen: isFullScreen,
       padding: padding,
       callback: callback,
+      controller: controller,
+      isPlaying: isPlaying,
       minExtent: minExtent,
       maxHeightLimit: maxHeightLimit,
       onCollapsedChanged: onCollapsedChanged,
@@ -74,6 +84,7 @@ class VideoHeader extends SingleChildRenderObjectWidget {
     _RenderVideoHeader renderObject,
   ) {
     renderObject
+      ..ratio = ratio
       ..padding = padding
       ..isVertical = isVertical
       ..isFullScreen = isFullScreen
@@ -85,20 +96,22 @@ class VideoHeader extends SingleChildRenderObjectWidget {
 
 class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
   _RenderVideoHeader({
-    required bool isVertical,
-    required bool isFullScreen,
+    required this._ratio,
+    required this._isVertical,
+    required this._isFullScreen,
     required this.padding,
-    required VideoHeaderCallback callback,
+    required this._callback,
+    required this._controller,
+    required this._isPlaying,
     double minExtent = _kMinExtent,
     double? maxHeightLimit,
     this.onCollapsedChanged,
-  }) : _isVertical = isVertical,
-       _isFullScreen = isFullScreen,
-       _callback = callback,
-       _minExtent = minExtent,
+  }) : _minExtent = minExtent,
        _maxHeightLimit = maxHeightLimit;
 
   final VideoHeaderCallback _callback;
+  final ScrollController _controller;
+  final ValueGetter<bool> _isPlaying;
   ValueChanged<bool>? onCollapsedChanged;
   bool? _collapsed;
 
@@ -119,10 +132,32 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
 
   EdgeInsets padding;
 
+  bool _isDirty = false;
+
+  double _ratio;
+  set ratio(double value) {
+    if (_ratio == value) return;
+    _ratio = value;
+    _isDirty = true;
+    markNeedsLayout();
+  }
+
+  double _lastOffset = 0.0;
+
+  /// 刚退出全屏，恢复的位置还没按现在的高度检查过
+  bool _isRestoring = false;
+
   bool _isFullScreen;
   bool get isFullScreen => _isFullScreen;
   set isFullScreen(bool value) {
     if (_isFullScreen == value) return;
+    if (value) {
+      _lastOffset = constraints.scrollOffset;
+      _isRestoring = false;
+    } else {
+      _controller.positions.single.correctPixels(_lastOffset);
+      _isRestoring = true;
+    }
     _isFullScreen = value;
     markNeedsLayout();
   }
@@ -140,11 +175,12 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
   late double _maxVideoHeight;
   SliverConstraints? _constraints;
   void _initIfNeeded(SliverConstraints constraints) {
-    if (_constraints == constraints) {
+    if (!_isDirty && _constraints == constraints) {
       _initVideoHeight();
       return;
     }
 
+    _isDirty = false;
     _constraints = constraints;
     final crossExtent = constraints.crossAxisExtent;
     final mainExtent = constraints.viewportMainAxisExtent + padding.top;
@@ -157,7 +193,10 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
       shortestSide = crossExtent;
     }
     _minVideoHeight = shortestSide / Style.aspectRatio16x9;
-    _maxVideoHeight = math.max(longestSide * 0.65, shortestSide);
+    final maxHeight = longestSide * 0.65;
+    _maxVideoHeight = _isVertical
+        ? math.min(maxHeight, shortestSide / _ratio)
+        : maxHeight;
     if (_maxHeightLimit case final limit?) {
       _maxVideoHeight = math.min(_maxVideoHeight, limit);
       _minVideoHeight = math.min(_minVideoHeight, _maxVideoHeight);
@@ -205,6 +244,19 @@ class _RenderVideoHeader extends RenderSliverSingleBoxAdapter {
       );
     } else {
       _initIfNeeded(constraints);
+
+      if (_isRestoring) {
+        _isRestoring = false;
+        // 全屏时可能开始播放、换了视频或开合过，原来的位置会把播放器遮住。
+        // correctPixels 改的位置，滚动视图不会再收回到范围内
+        final maxOffset =
+            _videoHeight - (_isPlaying() ? _minVideoHeight : _minExtent);
+        final correction = maxOffset - constraints.scrollOffset;
+        if (correction < -precisionErrorTolerance) {
+          geometry = SliverGeometry(scrollOffsetCorrection: correction);
+          return;
+        }
+      }
 
       final double shrinkOffset = math.min(
         constraints.scrollOffset,
